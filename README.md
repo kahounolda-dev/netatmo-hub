@@ -9,7 +9,7 @@ Každých 30 minut GitHub Action [`.github/workflows/netatmo-hub.yml`](.github/w
 
 ## Jednorázové nastavení
 
-Hodnoty se zadávají do tohohle repa: **Settings → Secrets and variables → Actions → New repository secret**. Dokud nejsou vyplněné, Action se jen přeskočí.
+Hodnoty se zadávají do tohohle repa: **Settings → Secrets and variables → Actions → New repository secret**. Dokud nejsou vyplněné Netatmo secrets, Action se jen přeskočí. Bez Google secrets obrázek jen vykreslí a uloží jako artefakt běhu (Actions → konkrétní běh → Artifacts → hub), do Fotek nic nenahraje.
 
 ### 1. Netatmo
 

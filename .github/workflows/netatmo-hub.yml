@@ -25,11 +25,15 @@ jobs:
       - name: Kontrola secrets
         id: check
         run: |
-          if [ -z "$NETATMO_REFRESH_TOKEN" ] || [ -z "$GOOGLE_REFRESH_TOKEN" ]; then
-            echo "::notice::Secrets pro Netatmo/Google ještě nejsou nastavené, běh se přeskakuje."
+          if [ -z "$NETATMO_REFRESH_TOKEN" ]; then
+            echo "::notice::Secrets pro Netatmo ještě nejsou nastavené, běh se přeskakuje."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -z "$GOOGLE_REFRESH_TOKEN" ]; then
+            echo "::notice::Secrets pro Google ještě nejsou nastavené, obrázek se jen uloží jako artefakt běhu."
+            echo "upload=--no-upload" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/checkout@v4
@@ -57,7 +61,15 @@ jobs:
           if [ -f state.enc ]; then
             openssl enc -d -aes-256-cbc -pbkdf2 -pass env:NETATMO_CLIENT_SECRET -in state.enc -out state.json || rm -f state.json
           fi
-          python hub.py --state state.json --out hub.png
+          python hub.py --state state.json --out hub.png ${{ steps.check.outputs.upload }}
+
+      - name: Obrázek jako artefakt běhu
+        if: always() && steps.check.outputs.ready == 'true' && hashFiles('hub.png') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: hub
+          path: hub.png
+          retention-days: 2
 
       - name: Zašifrovat stav
         if: always() && steps.check.outputs.ready == 'true'
