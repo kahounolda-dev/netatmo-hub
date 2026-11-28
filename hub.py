@@ -119,7 +119,7 @@ def fmt(v, digits=1):
 
 def render(d, path, size):
     """Vykreslí obrázky podle HUB_STYLE a vrátí seznam souborů.
-    "set" (výchozí): dvě fotky s údaji v rohu a jedna malba z dat.
+    "set" (výchozí): fotka s údaji v rohu a dva obrazy z dat (Monet, Kupka).
     "minimal": jedna fotka s údaji v rohu. "dashboard": tmavý dashboard s grafy."""
     style = os.environ.get("HUB_STYLE") or "set"
     if style == "dashboard":
@@ -130,9 +130,9 @@ def render(d, path, size):
         return [path]
     base = os.path.splitext(path)[0]
     paths = [f"{base}-1.png", f"{base}-2.png", f"{base}-3.png"]
-    render_photo(d, paths[0], size, "bg.jpg", with_minmax=False)
-    render_photo(d, paths[1], size, "bg2.jpg", with_minmax=True)
-    render_painting(d, paths[2], size)
+    render_photo(d, paths[0], size, "bg.jpg", with_minmax=True)
+    render_monet(d, paths[1], size)
+    render_kupka(d, paths[2], size)
     return paths
 
 
@@ -195,139 +195,223 @@ def render_photo(d, path, size, background, with_minmax):
     plt.close(fig)
 
 
-def _temp_color(t):
-    """Barva oblohy podle teploty: mráz modrá, kolem nuly šedomodrá, teplo oranžová."""
-    stops = [(-15, (0.16, 0.25, 0.48)), (0, (0.55, 0.65, 0.75)), (10, (0.85, 0.80, 0.62)),
-             (20, (0.95, 0.70, 0.40)), (30, (0.90, 0.40, 0.25))]
-    t = max(stops[0][0], min(stops[-1][0], t))
-    for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
-        if t <= t1:
-            k = (t - t0) / (t1 - t0)
-            return tuple(a + (b - a) * k for a, b in zip(c0, c1))
-    return stops[-1][1]
+def _mix(a, b, k):
+    return tuple(x + (y - x) * k for x, y in zip(a, b))
 
 
-def _paint_text(ax, text, x, y, height, color, rnd, w, h, s, max_width=0.9):
-    """Text jako malba: tvar písmen vyplněný barvou a obtažený rozechvělými
-    tahy štětcem. x, y = levý dolní roh v souřadnicích 0–1, height = výška."""
-    import numpy as np
-    from matplotlib.patches import PathPatch
+def _canvas(w, h):
+    """Plátno se souřadnicemi x 0..w/h, y 0..1 (kruhy zůstanou kulaté)."""
+    dpi = 100
+    fig = plt.figure(figsize=(w / dpi, h / dpi), dpi=dpi)
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, w / h)
+    ax.set_ylim(0, 1)
+    ax.axis("off")
+    return fig, ax
+
+
+def _text_path(text, x, y, height, max_width):
+    """Obrys textu jako Path s levým dolním rohem v (x, y)."""
     from matplotlib.textpath import TextPath
     from matplotlib.transforms import Affine2D
 
     tp = TextPath((0, 0), text, size=1, prop={"weight": "bold"})
     v = tp.vertices
-    sc = min(height / max(v[:, 1].max() - v[:, 1].min(), 1e-6),
-             max_width / max((v[:, 0].max() - v[:, 0].min()) * h / w, 1e-6))
-    k = sc * (v[:, 1].max() - v[:, 1].min()) / 0.5  # menší písmo = jemnější tahy
-    tr = (Affine2D().translate(-v[:, 0].min(), -v[:, 1].min())
-          .scale(sc * h / w, sc).translate(x, y))
-    path = tr.transform_path(tp)
-    ax.add_patch(PathPatch(path, facecolor=color, edgecolor="none", alpha=0.55))
+    tw, th = v[:, 0].max() - v[:, 0].min(), v[:, 1].max() - v[:, 1].min()
+    sc = min(height / max(th, 1e-6), max_width / max(tw, 1e-6))
+    return (Affine2D().translate(-v[:, 0].min(), -v[:, 1].min()).scale(sc).translate(x, y)
+            .transform_path(tp))
+
+
+def _dab_fill(ax, path, palette, rnd, n, lw, alpha=0.8, horizontal=True):
+    """Vyplní tvar krátkými tahy štětcem v barvách z palety."""
+    import numpy as np
+
+    (x0, y0), (x1, y1) = path.get_extents().get_points()
+    pts = np.column_stack([np.random.default_rng(rnd.randrange(1 << 30)).uniform(x0, x1, n * 3),
+                           np.random.default_rng(rnd.randrange(1 << 30)).uniform(y0, y1, n * 3)])
+    # pravidlo sudý–lichý, aby díry v písmenech (0, 8, °) zůstaly prázdné
+    from matplotlib.path import Path
+
+    inside = np.zeros(len(pts), dtype=int)
     for poly in path.to_polygons():
-        poly = np.array(poly)
-        for _ in range(8):
-            jx = poly[:, 0] + np.array([rnd.uniform(-0.004, 0.004) * k for _ in poly])
-            jy = poly[:, 1] + np.array([rnd.uniform(-0.007, 0.007) * k for _ in poly])
-            ax.plot(jx, jy, color=color, lw=rnd.uniform(3, 9) * s * max(k, 0.4), alpha=0.3,
-                    solid_capstyle="round")
+        inside += Path(poly).contains_points(pts)
+    pts = pts[inside % 2 == 1][:n]
+    for x, y in pts:
+        dx = rnd.uniform(0.008, 0.02)
+        dy = rnd.uniform(-0.004, 0.004) if horizontal else rnd.uniform(0.008, 0.02)
+        ax.plot([x, x + dx], [y, y + dy], color=rnd.choice(palette), lw=rnd.uniform(*lw),
+                alpha=alpha, solid_capstyle="round")
 
 
-def render_painting(d, path, size):
-    """Data jako malba, bez písma: obloha v barvě podle teploty, hřeben kopců
-    kopíruje průběh teploty za 24 h, déšť jsou tahy štětcem v hodinách, kdy
-    pršelo, a aktuální teplota je namalovaná rozechvělými tahy."""
+def _data_texts(d):
+    temps = [v for _, v in d["temp_series"]]
+    rain_total = sum(v for _, v in d["rain_series"])
+    t_now = d["outdoor_temp"] if d["outdoor_temp"] is not None else 0.0
+    minmax = f"{fmt(min(temps))}° / {fmt(max(temps))}°" if temps else None
+    return t_now, f"{fmt(t_now)}°", minmax, f"{fmt(rain_total)} mm"
+
+
+def _finish(path, s, mode=5, blur=0.5):
+    """Lehce slít barvy do skvrn (malířská textura)."""
+    from PIL import Image, ImageFilter
+
+    img = Image.open(path).convert("RGB")
+    img = img.filter(ImageFilter.ModeFilter(size=max(3, int(mode * s)))).filter(ImageFilter.GaussianBlur(blur * s))
+    img.save(path)
+
+
+def render_monet(d, path, size):
+    """Impresionismus à la Monet (Impression, soleil levant): pastelová obloha
+    nad vodou z krátkých tahů, slunce s odleskem. Paleta se ohřívá s teplotou,
+    vzdálený břeh kopíruje průběh teploty za 24 h, déšť jsou jemné svislé tahy
+    v hodinách, kdy pršelo. Údaje jsou vyplněné tahy štětcem."""
     import random
 
     import numpy as np
-    from PIL import Image, ImageFilter
 
     w, h = (int(x) for x in size.lower().split("x"))
-    dpi = 100
     s = h / 600
+    A = w / h
     rnd = random.Random(int(d["now"].timestamp()) // 1800)
-    t_now = d["outdoor_temp"] if d["outdoor_temp"] is not None else 0.0
-    sky = np.array(_temp_color(t_now))
+    t_now, temp, minmax, rain = _data_texts(d)
+    k = min(1.0, max(0.0, (t_now + 10) / 35))
+    sky = [_mix(c, wc, k) for c, wc in zip(
+        [(0.70, 0.70, 0.88), (0.60, 0.74, 0.90), (0.86, 0.76, 0.86), (0.76, 0.84, 0.86)],
+        [(0.98, 0.84, 0.58), (0.98, 0.74, 0.62), (0.96, 0.70, 0.74), (0.70, 0.84, 0.94)])]
+    water = [_mix(c, (0.35, 0.55, 0.62), 0.35) for c in sky] + [(0.55, 0.72, 0.68)]
+    horizon = 0.42
 
-    fig = plt.figure(figsize=(w / dpi, h / dpi), dpi=dpi)
-    ax = fig.add_axes([0, 0, 1, 1])
-    ax.set_xlim(0, 1)
-    ax.set_ylim(0, 1)
-    ax.axis("off")
-
-    # obloha: přechod a stovky průsvitných tahů štětcem
+    fig, ax = _canvas(w, h)
     grad = np.linspace(0, 1, 200)[:, None, None]
-    top = np.clip(sky * 0.75, 0, 1)
-    bottom = np.clip(sky * 1.15 + 0.05, 0, 1)
-    ax.imshow(top * (1 - grad) + bottom * grad, extent=(0, 1, 0, 1), aspect="auto", origin="upper")
-    for _ in range(900):
-        x, y = rnd.random(), 0.35 + rnd.random() * 0.65
-        c = np.clip(sky + rnd.uniform(-0.12, 0.12), 0, 1)
-        ln = rnd.uniform(0.02, 0.08)
-        ax.plot([x, x + ln], [y, y + rnd.uniform(-0.01, 0.01)], color=c, lw=rnd.uniform(4, 14) * s,
-                alpha=0.18, solid_capstyle="round")
+    ax.imshow(np.array(sky[0]) * (1 - grad) + np.array(sky[2]) * grad, extent=(0, A, horizon, 1),
+              aspect="auto", origin="upper")
+    ax.imshow(np.array(water[1]) * (1 - grad) + np.array(water[0]) * grad, extent=(0, A, 0, horizon),
+              aspect="auto", origin="upper")
+    for _ in range(2600):
+        x, y = rnd.uniform(-0.02, A), rnd.uniform(horizon, 1)
+        ax.plot([x, x + rnd.uniform(0.02, 0.06)], [y, y + rnd.uniform(-0.006, 0.006)],
+                color=rnd.choice(sky), lw=rnd.uniform(5, 13) * s, alpha=0.45, solid_capstyle="round")
+    for _ in range(2600):
+        x, y = rnd.uniform(-0.02, A), rnd.uniform(0, horizon)
+        ax.plot([x, x + rnd.uniform(0.03, 0.08)], [y, y], color=rnd.choice(water),
+                lw=rnd.uniform(3, 9) * s, alpha=0.45, solid_capstyle="round")
 
-    # déšť: šikmé tahy nad hodinami, kdy pršelo (osa x = posledních 24 h)
+    # vzdálený břeh = průběh teploty za 24 h
     end = d["now"]
-    for t, mm in d["rain_series"]:
-        x0 = 1 - (end - t).total_seconds() / 86400
-        for _ in range(int(min(mm, 10) * 25)):
-            x, y = x0 + rnd.random() / 24, 0.4 + rnd.random() * 0.55
-            ax.plot([x, x - 0.008], [y, y - 0.05], color=(0.88, 0.92, 1.0), lw=2.2 * s, alpha=0.45)
-
-    # kopce: zadní vrstvy pro hloubku, přední hřeben = teplota za 24 h
-    xs = np.linspace(0, 1, 300)
+    xs = np.linspace(0, A, 240)
     if d["temp_series"]:
-        tx = np.array([1 - (end - t).total_seconds() / 86400 for t, _ in d["temp_series"]])
+        tx = np.array([A * (1 - (end - t).total_seconds() / 86400) for t, _ in d["temp_series"]])
         ty = np.array([v for _, v in d["temp_series"]])
-        ridge = np.interp(xs, tx, ty)
-        lo, hi = ty.min(), ty.max()
-        ridge = 0.15 + 0.28 * (ridge - lo) / max(hi - lo, 1.0)
+        shore = horizon + 0.02 + 0.10 * (np.interp(xs, tx, ty) - ty.min()) / max(ty.max() - ty.min(), 1.0)
     else:
-        ridge = np.full_like(xs, 0.25)
-    for k, (shift, col) in enumerate([(0.12, (0.42, 0.50, 0.55)), (0.06, (0.30, 0.38, 0.36))]):
-        back = ridge + shift + 0.03 * np.sin(xs * (7 + k * 5) + k)
-        ax.fill_between(xs, 0, back, color=col, alpha=0.85)
-    ax.fill_between(xs, 0, ridge, color=(0.17, 0.24, 0.20))
-    for _ in range(6):
-        jitter = ridge + np.array([rnd.uniform(-0.004, 0.004) for _ in xs])
-        ax.plot(xs, jitter, color=(0.10, 0.15, 0.12), lw=rnd.uniform(2, 5) * s, alpha=0.4)
+        shore = np.full_like(xs, horizon + 0.05)
+    shore_col = _mix((0.55, 0.50, 0.70), (0.70, 0.55, 0.60), k)
+    ax.fill_between(xs, horizon, shore, color=shore_col, alpha=0.55)
+    for _ in range(500):
+        x = rnd.uniform(0, A)
+        top = float(np.interp(x, xs, shore))
+        y = rnd.uniform(horizon, top)
+        ax.plot([x, x + 0.02], [y, y], color=_mix(shore_col, sky[0], rnd.random() * 0.4),
+                lw=rnd.uniform(3, 7) * s, alpha=0.4)
 
-    # tahy štětcem i přes kopce, ať nejsou ploché
-    for _ in range(1400):
-        x = rnd.random()
-        top_y = float(np.interp(x, xs, ridge))
-        y = rnd.random() * top_y
-        g = rnd.uniform(-0.05, 0.06)
-        ax.plot([x, x + rnd.uniform(0.01, 0.04)], [y, y + rnd.uniform(-0.01, 0.01)],
-                color=(0.17 + g, 0.25 + g * 1.4, 0.19 + g), lw=rnd.uniform(4, 12) * s, alpha=0.25,
+    # slunce a jeho odlesk ve vodě
+    sx, sy = A * 0.88, horizon + 0.36
+    sun = (0.98, 0.42, 0.18)
+    for r, a in [(0.13, 0.07), (0.09, 0.14), (0.055, 0.9)]:
+        ax.add_patch(plt.Circle((sx, sy), r, color=sun, alpha=a, lw=0, zorder=3))
+    for i in range(14):
+        y = horizon - 0.025 - i * 0.026
+        wdt = 0.06 + rnd.uniform(0, 0.05)
+        ax.plot([sx - wdt / 2, sx + wdt / 2], [y, y], color=sun, lw=rnd.uniform(5, 10) * s, alpha=0.7,
                 solid_capstyle="round")
 
-    # slunce/měsíc nad koncem hřebene = teď
-    from matplotlib.patches import Ellipse
-    for k in range(5):
-        ax.add_patch(Ellipse((0.88 + rnd.uniform(-0.003, 0.003), min(0.9, ridge[-1] + 0.25)),
-                             0.06 * h / w * (1 + k * 0.15), 0.06 * (1 + k * 0.15),
-                             color=(1.0, 0.93, 0.75), alpha=0.7 if k == 0 else 0.07))
+    # déšť: jemné svislé tahy nad hodinami, kdy pršelo
+    for t, mm in d["rain_series"]:
+        x0 = A * (1 - (end - t).total_seconds() / 86400)
+        for _ in range(int(min(mm, 10) * 18)):
+            x, y = x0 + rnd.random() * A / 24, rnd.uniform(horizon, 0.98)
+            ax.plot([x, x - 0.004], [y, y - 0.04], color=(0.92, 0.95, 1.0), lw=1.8 * s, alpha=0.4)
 
-    # údaje přes celou obrazovku, namalované štětcem (levý dolní roh nechává volný
-    # pro hodiny Hubu)
-    temps = [v for _, v in d["temp_series"]]
-    rain_total = sum(v for _, v in d["rain_series"])
-    _paint_text(ax, f"{fmt(t_now)}°", 0.05, 0.45, 0.48, (1.0, 0.96, 0.88), rnd, w, h, s, max_width=0.88)
-    if temps:
-        _paint_text(ax, f"{fmt(min(temps))}° / {fmt(max(temps))}°", 0.50, 0.24, 0.13,
-                    (0.95, 0.92, 0.85), rnd, w, h, s, max_width=0.45)
-    _paint_text(ax, f"{fmt(rain_total)} mm", 0.50, 0.06, 0.13, (0.80, 0.88, 1.0), rnd, w, h, s,
-                max_width=0.45)
+    # údaje vyplněné tahy štětcem
+    # tmavé tóny (modrá, fialová, tyrkys) kvůli kontrastu s pastelovým pozadím
+    deep = [(0.20, 0.25, 0.55), (0.35, 0.22, 0.50), (0.12, 0.38, 0.48), (0.28, 0.30, 0.62)]
+    texts = [(_text_path(temp, 0.10, 0.50, 0.40, A * 0.62), 3200, (4, 10))]
+    if minmax:
+        texts.append((_text_path(minmax, A * 0.40, 0.21, 0.13, A * 0.38), 1800, (2, 5)))
+    texts.append((_text_path(rain, A * 0.40, 0.04, 0.13, A * 0.38), 1800, (2, 5)))
+    for tp, n, lw in texts:
+        _dab_fill(ax, tp, deep, rnd, n, (lw[0] * s, lw[1] * s), alpha=0.85)
 
-    fig.savefig(path, dpi=dpi)
+    fig.savefig(path, dpi=100)
     plt.close(fig)
+    _finish(path, s, mode=4, blur=0.6)
 
-    # „olejomalba“: módový filtr slije barvy do skvrn, jemné rozmazání
-    img = Image.open(path).convert("RGB")
-    img = img.filter(ImageFilter.ModeFilter(size=int(5 * s))).filter(ImageFilter.GaussianBlur(0.5 * s))
-    img.save(path)
+
+def render_kupka(d, path, size):
+    """Orfismus à la František Kupka (Amorfa, Newtonovy kotouče): soustředné
+    barevné kotouče rozdělené na výseče a svislé plochy. Teplota posouvá
+    paletu od chladných modrofialových k teplým červenožlutým, svislé pruhy
+    vlevo jsou hodiny posledních 24 h (výška = teplota, modrá = pršelo)."""
+    import random
+
+    import numpy as np
+    from matplotlib.patches import PathPatch, Rectangle, Wedge
+
+    w, h = (int(x) for x in size.lower().split("x"))
+    s = h / 600
+    A = w / h
+    rnd = random.Random(int(d["now"].timestamp()) // 1800 + 7)
+    t_now, temp, minmax, rain = _data_texts(d)
+    k = min(1.0, max(0.0, (t_now + 10) / 35))
+    cold = [(0.16, 0.30, 0.72), (0.42, 0.24, 0.62), (0.20, 0.55, 0.75), (0.85, 0.30, 0.45), (0.96, 0.80, 0.30)]
+    warm = [(0.88, 0.22, 0.18), (0.98, 0.62, 0.15), (0.98, 0.84, 0.25), (0.22, 0.35, 0.75), (0.55, 0.25, 0.60)]
+    nw = round(len(warm) * k)
+    pal = warm[:nw] + cold[:len(cold) - nw]
+    rnd.shuffle(pal)
+
+    fig, ax = _canvas(w, h)
+    ax.add_patch(Rectangle((0, 0), A, 1, color=(0.96, 0.92, 0.82)))
+
+    # svislé plochy = posledních 24 h
+    end = d["now"]
+    temps = [v for _, v in d["temp_series"]]
+    lo, hi = (min(temps), max(temps)) if temps else (0, 1)
+    rain_by_hour = {}
+    for t, mm in d["rain_series"]:
+        rain_by_hour[int((end - t).total_seconds() // 3600)] = mm
+    for i in range(24):
+        hour_t = [v for t, v in d["temp_series"] if int((end - t).total_seconds() // 3600) == 23 - i]
+        val = (np.mean(hour_t) - lo) / max(hi - lo, 1.0) if hour_t else 0.5
+        col = (0.20, 0.40, 0.85) if rain_by_hour.get(23 - i, 0) > 0 else pal[i % 3]
+        x = 0.02 + i * 0.033
+        ax.add_patch(Rectangle((x, 0.03), 0.026, 0.12 + 0.30 * val, color=col, alpha=0.75, lw=0))
+
+    # Newtonovy kotouče
+    for cx, cy, R, start in [(A * 0.70, 0.50, 0.46, 0), (A * 0.97, 0.95, 0.22, 45)]:
+        r = R
+        j = 0
+        while r > 0.03:
+            n = rnd.choice([3, 4, 6])
+            off = start + rnd.uniform(0, 90)
+            for q in range(n):
+                ax.add_patch(Wedge((cx, cy), r, off + q * 360 / n, off + (q + 1) * 360 / n,
+                                   width=r * 0.28, color=pal[(j + q) % len(pal)], alpha=0.9, lw=0))
+            r *= 0.72
+            j += 1
+
+    # údaje jako ploché barevné tvary s tmavým obrysem
+    dark = (0.12, 0.10, 0.18)
+    texts = [(_text_path(temp, 0.08, 0.50, 0.38, A * 0.60), (1.0, 0.98, 0.94), 5)]
+    if minmax:
+        texts.append((_text_path(minmax, A * 0.52, 0.20, 0.11, A * 0.44), (1.0, 0.98, 0.94), 3))
+    texts.append((_text_path(rain, A * 0.52, 0.05, 0.11, A * 0.44), (0.85, 0.92, 1.0), 3))
+    for tp, col, lw in texts:
+        ax.add_patch(PathPatch(tp, facecolor=col, edgecolor=dark, lw=lw * s, alpha=0.92))
+
+    fig.savefig(path, dpi=100)
+    plt.close(fig)
+    _finish(path, s, mode=3, blur=0.4)
 
 
 def render_dashboard(d, path, size):
@@ -499,7 +583,7 @@ def main():
         return
 
     if args.plain_test:
-        upload([_here("bg.jpg"), _here("bg2.jpg")], os.environ.get("GPHOTOS_ALBUM") or "Netatmo Hub")
+        upload([_here("bg.jpg")], os.environ.get("GPHOTOS_ALBUM") or "Netatmo Hub")
         return
 
     state = {}
