@@ -1,0 +1,4 @@
+state.json
+state.enc
+*.png
+__pycache__/

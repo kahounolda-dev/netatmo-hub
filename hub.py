@@ -1,0 +1,268 @@
+"""Netatmo -> PNG dashboard -> album Google Fotek (fotorámeček Nest Hubu).
+
+Použití:
+  python hub.py --demo out.png      # vymyšlená data, jen vykreslí obrázek
+  python hub.py --state state.json  # ostrý běh (GitHub Action)
+
+Proměnné prostředí pro ostrý běh:
+  NETATMO_CLIENT_ID, NETATMO_CLIENT_SECRET, NETATMO_REFRESH_TOKEN
+  GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN
+  HUB_SIZE (volitelně, výchozí 1024x600), GPHOTOS_ALBUM (volitelně, výchozí "Netatmo Hub")
+"""
+
+import argparse
+import json
+import math
+import os
+import random
+import sys
+import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.dates as mdates  # noqa: E402
+import matplotlib.pyplot as plt  # noqa: E402
+import requests  # noqa: E402
+
+TZ = ZoneInfo("Europe/Prague")
+NETATMO = "https://api.netatmo.com"
+PHOTOS = "https://photoslibrary.googleapis.com/v1"
+
+BG = "#101418"
+FG = "#f2f4f6"
+MUTED = "#8a96a3"
+TEMP = "#ffb547"
+RAIN = "#4aa3ff"
+
+
+# --- Netatmo -----------------------------------------------------------------
+
+def netatmo_token(state):
+    """Vymění refresh token za access token. Netatmo refresh token rotuje,
+    proto se nový ukládá do stavu (šifrovaná cache v Actions)."""
+    refresh = state.get("netatmo_refresh_token") or os.environ["NETATMO_REFRESH_TOKEN"]
+    r = requests.post(f"{NETATMO}/oauth2/token", data={
+        "grant_type": "refresh_token",
+        "refresh_token": refresh,
+        "client_id": os.environ["NETATMO_CLIENT_ID"],
+        "client_secret": os.environ["NETATMO_CLIENT_SECRET"],
+    }, timeout=30)
+    if r.status_code != 200 and state.get("netatmo_refresh_token"):
+        # token z cache neplatí -> zkusit ten ze secretu (např. po ručním přegenerování)
+        state.pop("netatmo_refresh_token")
+        return netatmo_token(state)
+    r.raise_for_status()
+    data = r.json()
+    state["netatmo_refresh_token"] = data["refresh_token"]
+    return data["access_token"]
+
+
+def measure(token, device_id, module_id, scale, mtype, begin):
+    r = requests.get(f"{NETATMO}/api/getmeasure", headers={"Authorization": f"Bearer {token}"}, params={
+        "device_id": device_id, "module_id": module_id, "scale": scale, "type": mtype,
+        "date_begin": int(begin), "optimize": "false", "real_time": "true",
+    }, timeout=30)
+    r.raise_for_status()
+    body = r.json().get("body") or {}
+    return sorted((datetime.fromtimestamp(int(ts), TZ), v[0]) for ts, v in body.items() if v and v[0] is not None)
+
+
+def fetch(state):
+    token = netatmo_token(state)
+    r = requests.get(f"{NETATMO}/api/getstationsdata", headers={"Authorization": f"Bearer {token}"}, timeout=30)
+    r.raise_for_status()
+    station = r.json()["body"]["devices"][0]
+    outdoor = next((m for m in station.get("modules", []) if m["type"] == "NAModule1"), None)
+    rain = next((m for m in station.get("modules", []) if m["type"] == "NAModule3"), None)
+    begin = time.time() - 24 * 3600
+    indoor = station.get("dashboard_data") or {}
+    d = {
+        "now": datetime.now(TZ),
+        "indoor_temp": indoor.get("Temperature"),
+        "co2": indoor.get("CO2"),
+        "outdoor_temp": None, "outdoor_at": None, "temp_series": [], "rain_series": [],
+    }
+    if outdoor:
+        dd = outdoor.get("dashboard_data") or {}
+        d["outdoor_temp"] = dd.get("Temperature")
+        if dd.get("time_utc"):
+            d["outdoor_at"] = datetime.fromtimestamp(dd["time_utc"], TZ)
+        d["temp_series"] = measure(token, station["_id"], outdoor["_id"], "30min", "temperature", begin)
+    if rain:
+        # sum_rain_24 v dashboard_data je od půlnoci, klouzavých 24 h jen přes getmeasure
+        d["rain_series"] = measure(token, station["_id"], rain["_id"], "1hour", "sum_rain", begin)
+    return d
+
+
+def demo():
+    now = datetime.now(TZ).replace(second=0, microsecond=0)
+    rnd = random.Random(7)
+    temps = [(now - timedelta(minutes=30 * i), 8 + 5 * math.cos(((now - timedelta(minutes=30 * i)).hour - 14) / 24 * 2 * math.pi) + rnd.uniform(-0.3, 0.3))
+             for i in range(48, -1, -1)]
+    rain = [(now - timedelta(hours=i), max(0.0, rnd.gauss(0.6, 1.2)) if 4 < i < 14 else 0.0) for i in range(24, 0, -1)]
+    return {"now": now, "indoor_temp": 21.4, "co2": 812, "outdoor_temp": temps[-1][1], "outdoor_at": now,
+            "temp_series": temps, "rain_series": rain}
+
+
+# --- Vykreslení --------------------------------------------------------------
+
+def fmt(v, digits=1):
+    return "–" if v is None else f"{v:.{digits}f}".replace(".", ",")
+
+
+def render(d, path, size):
+    w, h = (int(x) for x in size.lower().split("x"))
+    dpi = 100
+    fig = plt.figure(figsize=(w / dpi, h / dpi), dpi=dpi, facecolor=BG)
+    s = h / 600  # škálování písma podle výšky
+
+    temps = [v for _, v in d["temp_series"]]
+    rain_total = sum(v for _, v in d["rain_series"])
+
+    # levá polovina: venkovní teplota
+    fig.text(0.05, 0.88, "Venku", color=MUTED, fontsize=22 * s)
+    fig.text(0.05, 0.56, f"{fmt(d['outdoor_temp'])}°", color=TEMP, fontsize=120 * s, fontweight="bold")
+    if temps:
+        fig.text(0.05, 0.41, f"min {fmt(min(temps))}°   max {fmt(max(temps))}°   (24 h)", color=FG, fontsize=18 * s)
+
+    # pravá polovina: srážky
+    fig.text(0.56, 0.88, "Srážky za 24 h", color=MUTED, fontsize=22 * s)
+    fig.text(0.56, 0.66, f"{fmt(rain_total)} mm", color=RAIN, fontsize=60 * s, fontweight="bold")
+
+    # graf teploty
+    ax_t = fig.add_axes([0.05, 0.12, 0.43, 0.21], facecolor=BG)
+    if d["temp_series"]:
+        x, y = zip(*d["temp_series"])
+        ax_t.plot(x, y, color=TEMP, lw=2.5 * s)
+        ax_t.fill_between(x, y, min(y) - 1, color=TEMP, alpha=0.12)
+        ax_t.set_ylim(min(y) - 1, max(y) + 1)
+
+    # graf srážek po hodinách
+    ax_r = fig.add_axes([0.56, 0.12, 0.40, 0.46], facecolor=BG)
+    if d["rain_series"]:
+        x, y = zip(*d["rain_series"])
+        ax_r.bar(x, y, width=1 / 24 * 0.8, align="edge", color=RAIN)
+        ax_r.set_ylim(0, max(1.0, max(y) * 1.15))
+    ax_r.set_ylabel("mm/h", color=MUTED, fontsize=12 * s)
+
+    end = d["now"]
+    for ax in (ax_t, ax_r):
+        ax.set_xlim(end - timedelta(hours=24), end)
+        ax.xaxis.set_major_locator(mdates.HourLocator(byhour=range(0, 24, 6), tz=TZ))
+        ax.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M", tz=TZ))
+        ax.tick_params(colors=MUTED, labelsize=12 * s, length=0)
+        for side, spine in ax.spines.items():
+            spine.set_visible(side == "bottom")
+            spine.set_color("#2a323a")
+        ax.grid(axis="y", color="#2a323a", lw=0.8)
+        ax.set_axisbelow(True)
+
+    # patička: doma + čas aktualizace (aby šlo poznat zastaralý obrázek)
+    at = d["outdoor_at"] or d["now"]
+    foot = f"Doma {fmt(d['indoor_temp'])}°   CO₂ {fmt(d['co2'], 0)} ppm"
+    fig.text(0.05, 0.03, foot, color=FG, fontsize=15 * s)
+    fig.text(0.96, 0.03, f"aktualizace {at:%-d. %-m. %H:%M}", color=MUTED, fontsize=15 * s, ha="right")
+
+    fig.savefig(path, dpi=dpi, facecolor=BG)
+    plt.close(fig)
+
+
+# --- Google Fotky ------------------------------------------------------------
+
+def google_token():
+    r = requests.post("https://oauth2.googleapis.com/token", data={
+        "grant_type": "refresh_token",
+        "refresh_token": os.environ["GOOGLE_REFRESH_TOKEN"],
+        "client_id": os.environ["GOOGLE_CLIENT_ID"],
+        "client_secret": os.environ["GOOGLE_CLIENT_SECRET"],
+    }, timeout=30)
+    r.raise_for_status()
+    return r.json()["access_token"]
+
+
+def album_id(session, title):
+    """Najde album vytvořené touto aplikací, případně ho založí."""
+    page = None
+    while True:
+        r = session.get(f"{PHOTOS}/albums", params={"pageSize": 50, "excludeNonAppCreatedData": "true",
+                                                     **({"pageToken": page} if page else {})}, timeout=30)
+        r.raise_for_status()
+        data = r.json()
+        for a in data.get("albums", []):
+            if a.get("title") == title:
+                return a["id"]
+        page = data.get("nextPageToken")
+        if not page:
+            break
+    r = session.post(f"{PHOTOS}/albums", json={"album": {"title": title}}, timeout=30)
+    r.raise_for_status()
+    return r.json()["id"]
+
+
+def upload(path, title):
+    session = requests.Session()
+    session.headers["Authorization"] = f"Bearer {google_token()}"
+    aid = album_id(session, title)
+
+    old = []
+    page = None
+    while True:
+        r = session.post(f"{PHOTOS}/mediaItems:search", json={"albumId": aid, "pageSize": 100,
+                                                               **({"pageToken": page} if page else {})}, timeout=30)
+        r.raise_for_status()
+        data = r.json()
+        old += [m["id"] for m in data.get("mediaItems", [])]
+        page = data.get("nextPageToken")
+        if not page:
+            break
+
+    with open(path, "rb") as f:
+        r = session.post(f"{PHOTOS}/uploads", data=f.read(), headers={
+            "Content-Type": "application/octet-stream",
+            "X-Goog-Upload-Content-Type": "image/png",
+            "X-Goog-Upload-Protocol": "raw",
+        }, timeout=60)
+    r.raise_for_status()
+    name = f"netatmo-{datetime.now(TZ):%Y%m%d-%H%M}.png"
+    r = session.post(f"{PHOTOS}/mediaItems:batchCreate", json={
+        "albumId": aid, "newMediaItems": [{"simpleMediaItem": {"uploadToken": r.text, "fileName": name}}],
+    }, timeout=60)
+    r.raise_for_status()
+
+    # v albu nechat jen nejnovější obrázek (z knihovny Fotek API mazat neumí)
+    for i in range(0, len(old), 50):
+        session.post(f"{PHOTOS}/albums/{aid}:batchRemoveMediaItems",
+                     json={"mediaItemIds": old[i:i + 50]}, timeout=30).raise_for_status()
+    print(f"nahráno {name}, z alba odebráno {len(old)} starších")
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--demo", metavar="PNG", help="vykreslit vymyšlená data do souboru a skončit")
+    p.add_argument("--state", default="state.json", help="soubor se stavem (refresh token Netatmo)")
+    p.add_argument("--out", default="hub.png")
+    args = p.parse_args()
+    size = os.environ.get("HUB_SIZE") or "1024x600"
+
+    if args.demo:
+        render(demo(), args.demo, size)
+        return
+
+    state = {}
+    if os.path.exists(args.state):
+        with open(args.state) as f:
+            state = json.load(f)
+    try:
+        data = fetch(state)
+    finally:
+        with open(args.state, "w") as f:
+            json.dump(state, f)
+    render(data, args.out, size)
+    upload(args.out, os.environ.get("GPHOTOS_ALBUM") or "Netatmo Hub")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
