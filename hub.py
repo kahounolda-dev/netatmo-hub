@@ -32,6 +32,13 @@ import requests  # noqa: E402
 plt.rcParams["font.family"] = "DejaVu Sans"
 
 TZ = ZoneInfo("Europe/Prague")
+
+# Netatmo API občas krátce vrací 5xx; GET dotazy zkusit znovu (POST na token
+# ne, refresh token se při úspěchu mění)
+_retry = requests.adapters.HTTPAdapter(max_retries=requests.adapters.Retry(
+    total=4, backoff_factor=5, status_forcelist=(500, 502, 503, 504), allowed_methods=frozenset({"GET"})))
+http = requests.Session()
+http.mount("https://", _retry)
 NETATMO = "https://api.netatmo.com"
 PHOTOS = "https://photoslibrary.googleapis.com/v1"
 
@@ -65,7 +72,7 @@ def netatmo_token(state):
 
 
 def measure(token, device_id, module_id, scale, mtype, begin):
-    r = requests.get(f"{NETATMO}/api/getmeasure", headers={"Authorization": f"Bearer {token}"}, params={
+    r = http.get(f"{NETATMO}/api/getmeasure", headers={"Authorization": f"Bearer {token}"}, params={
         "device_id": device_id, "module_id": module_id, "scale": scale, "type": mtype,
         "date_begin": int(begin), "optimize": "false", "real_time": "true",
     }, timeout=30)
@@ -76,7 +83,7 @@ def measure(token, device_id, module_id, scale, mtype, begin):
 
 def fetch(state):
     token = netatmo_token(state)
-    r = requests.get(f"{NETATMO}/api/getstationsdata", headers={"Authorization": f"Bearer {token}"}, timeout=30)
+    r = http.get(f"{NETATMO}/api/getstationsdata", headers={"Authorization": f"Bearer {token}"}, timeout=30)
     r.raise_for_status()
     station = r.json()["body"]["devices"][0]
     outdoor = next((m for m in station.get("modules", []) if m["type"] == "NAModule1"), None)
