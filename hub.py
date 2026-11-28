@@ -119,7 +119,7 @@ def fmt(v, digits=1):
 
 def render(d, path, size):
     """Vykreslí obrázky podle HUB_STYLE a vrátí seznam souborů.
-    "set" (výchozí): tři obrazy z dat (Mondrian, Mucha, Kupka).
+    "set" (výchozí): tři obrazy z dat (Lada podle ročního období, Mucha, Kupka).
     "minimal": jedna fotka s údaji v rohu. "dashboard": tmavý dashboard s grafy."""
     style = os.environ.get("HUB_STYLE") or "set"
     if style == "dashboard":
@@ -130,7 +130,7 @@ def render(d, path, size):
         return [path]
     base = os.path.splitext(path)[0]
     paths = [f"{base}-1.png", f"{base}-2.png", f"{base}-3.png"]
-    render_mondrian(d, paths[0], size)
+    render_lada(d, paths[0], size)
     render_mucha(d, paths[1], size)
     render_kupka(d, paths[2], size)
     return paths
@@ -261,158 +261,274 @@ def _finish(path, s, mode=5, blur=0.5):
     img.save(path)
 
 
+def _outlined_texts(ax, d, s, A, big=(0.08, 0.50, 0.38, 0.60), small_x=0.52, small_w=0.44, small_y=(0.20, 0.05, 0.11),
+                    fill=(1.0, 0.98, 0.94), rain_fill=(0.85, 0.92, 1.0), dark=(0.12, 0.10, 0.18)):
+    """Údaje jako ploché světlé tvary s tmavým obrysem přes rušnou scénu.
+    Tmavý text na klidném světlém podkladu fotorámeček vyřazuje jako dokument,
+    tahle podoba (ověřeno na Kupkovi) projde."""
+    from matplotlib.patches import PathPatch
+
+    _, temp, minmax, rain = _data_texts(d)
+    x, y, hgt, mw = big
+    texts = [(_text_path(temp, x, y, hgt, A * mw), fill, 5)]
+    if minmax:
+        texts.append((_text_path(minmax, A * small_x, small_y[0], small_y[2], A * small_w), fill, 3))
+    texts.append((_text_path(rain, A * small_x, small_y[1], small_y[2], A * small_w), rain_fill, 3))
+    for tp, col, lw in texts:
+        ax.add_patch(PathPatch(tp, facecolor=col, edgecolor=dark, lw=lw * s, alpha=0.95, zorder=20))
+
+
+def _spiral(ax, x, y, r, turns, ang0, color, lw, zorder, flip=1, aspect=1.0):
+    """Secesní kudrlinka: Archimédova spirála."""
+    import numpy as np
+
+    th = np.linspace(0, turns * 2 * np.pi, 120)
+    rr = r * (1 - th / th[-1])
+    ax.plot(x + flip * rr * np.cos(th + ang0) * aspect, y + rr * np.sin(th + ang0), color=color, lw=lw,
+            solid_capstyle="round", zorder=zorder)
+
+
 def render_mucha(d, path, size):
-    """Secese à la Alfons Mucha: krémové pozadí, ornamentální rám, svatozář
-    s paprsky a věncem 24 hodinových kruhů (vyplněný = v tu hodinu pršelo),
-    rostlinné úponky a průběh teploty za 24 h jako vlnící se stuha.
-    Barva svatozáře se s teplotou mění od holubí modři ke zlaté."""
+    """Secese à la Alfons Mucha: dívka s vlasy z kudrlinek, květinovou korunkou
+    a draperií před svatozáří. Barva svatozáře se s teplotou mění od holubí
+    modři ke zlaté, věnec 24 kroužků kolem ní = hodiny (modrý = pršelo),
+    průběh teploty za 24 h je vlnící se stuha dole."""
     import random
 
     import numpy as np
-    from matplotlib.patches import Circle, Ellipse, FancyBboxPatch, PathPatch, Rectangle
+    from matplotlib.patches import Arc, Circle, Ellipse, Polygon, Rectangle
 
     w, h = (int(x) for x in size.lower().split("x"))
     s = h / 600
     A = w / h
     rnd = random.Random(int(d["now"].timestamp()) // 1800 + 3)
-    t_now, temp, minmax, rain = _data_texts(d)
+    t_now = _data_texts(d)[0]
     k = min(1.0, max(0.0, (t_now + 10) / 35))
-    ink = (0.28, 0.20, 0.14)
-    cream = (0.96, 0.91, 0.80)
+    ink = (0.28, 0.18, 0.12)
+    cream = (0.96, 0.90, 0.78)
     gold = _mix((0.55, 0.70, 0.82), (0.92, 0.70, 0.30), k)
-    sage = (0.55, 0.63, 0.45)
-    rose = (0.86, 0.60, 0.56)
+    sage, rose = (0.55, 0.63, 0.45), (0.86, 0.58, 0.55)
+    hair, hair_hi = (0.62, 0.30, 0.18), (0.80, 0.48, 0.28)
+    skin = (0.97, 0.87, 0.77)
 
     fig, ax = _canvas(w, h)
-    ax.add_patch(Rectangle((0, 0), A, 1, color=cream))
-    for _ in range(1500):  # papírová textura
-        x, y = rnd.uniform(0, A), rnd.random()
-        ax.plot([x, x + 0.01], [y, y], color=_mix(cream, (0.85, 0.78, 0.62), rnd.random()),
-                lw=rnd.uniform(2, 6) * s, alpha=0.25)
+    ax.add_patch(Rectangle((0, 0), A, 1, color=_mix(cream, gold, 0.25)))
+    # pozadí: mozaika oblouků a kudrlinek
+    for _ in range(60):
+        _spiral(ax, rnd.uniform(0, A), rnd.uniform(0, 1), rnd.uniform(0.03, 0.08), rnd.uniform(1, 2),
+                rnd.uniform(0, 6.3), _mix(cream, gold, 0.6), 2.5 * s, 1, flip=rnd.choice([1, -1]))
 
-    # rám
-    for inset, lw in [(0.025, 6), (0.045, 2)]:
-        ax.add_patch(FancyBboxPatch((inset, inset), A - 2 * inset, 1 - 2 * inset,
-                                    boxstyle=f"round,pad=0,rounding_size={0.05 - inset / 2}",
-                                    fill=False, edgecolor=ink, lw=lw * s, zorder=5))
-
-    # svatozář
-    cx, cy, R = A * 0.58, 0.54, 0.40
-    ax.add_patch(Circle((cx, cy), R, color=gold, alpha=0.9, zorder=1))
-    for i in range(48):  # paprsky
-        ang = np.radians(i * 7.5)
-        ax.plot([cx + 0.12 * np.cos(ang), cx + R * 0.93 * np.cos(ang)],
-                [cy + 0.12 * np.sin(ang), cy + R * 0.93 * np.sin(ang)],
-                color=_mix(gold, cream, 0.45), lw=(3 if i % 2 else 6) * s, alpha=0.8, zorder=2)
-    for r, lw in [(R, 5), (R * 0.8, 2), (R * 0.62, 3)]:
-        ax.add_patch(Circle((cx, cy), r, fill=False, edgecolor=ink, lw=lw * s, zorder=3))
-    ax.add_patch(Circle((cx, cy), R * 0.62, color=_mix(cream, gold, 0.15), zorder=2.5))
-
-    # věnec 24 hodin: nahoře teď, po směru hodinových ručiček do minulosti
+    fx, fy = A * 0.66, 0.60  # hlava
+    R = 0.40
+    ax.add_patch(Circle((fx, fy), R, color=gold, zorder=2))
+    for i in range(48):
+        a = np.radians(i * 7.5)
+        ax.plot([fx + 0.16 * np.cos(a), fx + R * 0.95 * np.cos(a)], [fy + 0.16 * np.sin(a), fy + R * 0.95 * np.sin(a)],
+                color=_mix(gold, cream, 0.5), lw=(3 if i % 2 else 6) * s, zorder=3)
+    for r, lw in [(R, 5), (R * 0.78, 2)]:
+        ax.add_patch(Circle((fx, fy), r, fill=False, edgecolor=ink, lw=lw * s, zorder=4))
     end = d["now"]
     rain_by_hour = {int((end - t).total_seconds() // 3600): mm for t, mm in d["rain_series"]}
     for i in range(24):
-        ang = np.radians(90 - i * 15 - 7.5)
-        px, py = cx + R * 0.9 * np.cos(ang), cy + R * 0.9 * np.sin(ang)
-        wet = rain_by_hour.get(i, 0) > 0
-        ax.add_patch(Circle((px, py), 0.022, facecolor=(0.35, 0.55, 0.65) if wet else cream,
-                            edgecolor=ink, lw=2 * s, zorder=4))
+        a = np.radians(90 - i * 15 - 7.5)
+        ax.add_patch(Circle((fx + R * 0.89 * np.cos(a), fy + R * 0.89 * np.sin(a)), 0.022,
+                            facecolor=(0.30, 0.52, 0.66) if rain_by_hour.get(i, 0) > 0 else cream,
+                            edgecolor=ink, lw=2 * s, zorder=5))
 
-    # úponky po stranách (levý dolní roh nechává volný pro hodiny Hubu)
-    for x0, sign in [(0.12, 1), (A - 0.12, -1)]:
-        ys = np.linspace(0.42 if sign > 0 else 0.10, 0.92, 120)
-        xs = x0 + sign * 0.03 * np.sin(ys * 14)
-        ax.plot(xs, ys, color=ink, lw=6 * s, zorder=4)
-        ax.plot(xs, ys, color=sage, lw=3 * s, zorder=4)
-        for j in range(0, 120, 12):
-            ang = 35 if (j // 12) % 2 else -35
-            ax.add_patch(Ellipse((xs[j] + sign * 0.03, ys[j]), 0.07, 0.03, angle=ang, facecolor=sage,
-                                 edgecolor=ink, lw=2 * s, zorder=4))
-        ax.add_patch(Circle((xs[-1], ys[-1] + 0.02), 0.03, facecolor=rose, edgecolor=ink, lw=3 * s, zorder=4))
+    # vlasy: hmota a kudrlinky splývající dolů
+    ax.add_patch(Ellipse((fx, fy - 0.02), 0.34, 0.40, facecolor=hair, edgecolor=ink, lw=3 * s, zorder=6))
+    for i in range(26):
+        side = 1 if i % 2 else -1
+        yy = fy + 0.10 - i * 0.018
+        xx = fx + side * (0.12 + 0.05 * np.sin(i * 0.9) + i * 0.004)
+        _spiral(ax, xx, yy, 0.035 + rnd.uniform(0, 0.025), 1.6, rnd.uniform(0, 6.3), ink, 7 * s, 7, flip=side)
+        _spiral(ax, xx, yy, 0.035 + rnd.uniform(0, 0.025), 1.6, rnd.uniform(0, 6.3), hair_hi, 4 * s, 7, flip=side)
+
+    # draperie a ramena
+    ax.add_patch(Polygon([(fx - 0.30, 0.0), (fx - 0.20, 0.30), (fx - 0.05, 0.40), (fx + 0.05, 0.40),
+                          (fx + 0.20, 0.30), (fx + 0.30, 0.0)], closed=True, facecolor=sage,
+                         edgecolor=ink, lw=4 * s, zorder=8))
+    for j in range(5):
+        xs = np.linspace(fx - 0.22 + j * 0.11, fx - 0.16 + j * 0.08, 30)
+        ax.plot(xs + 0.02 * np.sin(np.linspace(0, 6, 30)), np.linspace(0.02, 0.34, 30), color=ink, lw=2 * s, zorder=9)
+    ax.add_patch(Rectangle((fx - 0.035, 0.38), 0.07, 0.10, facecolor=skin, edgecolor=ink, lw=3 * s, zorder=8))
+
+    # obličej se zavřenýma očima
+    ax.add_patch(Ellipse((fx, fy - 0.02), 0.17, 0.24, facecolor=skin, edgecolor=ink, lw=3 * s, zorder=10))
+    for ex in (-0.035, 0.035):
+        ax.add_patch(Arc((fx + ex, fy + 0.0), 0.04, 0.02, theta1=180, theta2=360, color=ink, lw=3 * s, zorder=11))
+    ax.add_patch(Arc((fx, fy - 0.08), 0.03, 0.015, theta1=180, theta2=360, color=(0.75, 0.35, 0.35), lw=3 * s, zorder=11))
+    ax.plot([fx, fx - 0.008, fx + 0.004], [fy - 0.015, fy - 0.05, fy - 0.052], color=ink, lw=2 * s, zorder=11)
+
+    # květinová korunka
+    for i in range(7):
+        a = np.radians(150 - i * 20)
+        cx, cy = fx + 0.11 * np.cos(a), fy + 0.10 + 0.07 * np.sin(a)
+        ax.add_patch(Circle((cx, cy), 0.028, facecolor=rose if i % 2 else (0.95, 0.85, 0.55),
+                            edgecolor=ink, lw=2.5 * s, zorder=12))
+        ax.add_patch(Circle((cx, cy), 0.009, color=ink, zorder=13))
 
     # stuha = průběh teploty za 24 h
     if d["temp_series"]:
-        tx = np.array([0.30 + (A - 0.45) * (1 - (end - t).total_seconds() / 86400) for t, _ in d["temp_series"]])
+        tx = np.array([A * 0.42 + A * 0.54 * (1 - (end - t).total_seconds() / 86400) for t, _ in d["temp_series"]])
         ty = np.array([v for _, v in d["temp_series"]])
-        ry = 0.06 + 0.16 * (ty - ty.min()) / max(ty.max() - ty.min(), 1.0)
-        ax.plot(tx, ry, color=ink, lw=14 * s, solid_capstyle="round", zorder=6)
-        ax.plot(tx, ry, color=gold, lw=8 * s, solid_capstyle="round", zorder=6)
-        ax.plot(tx, ry, color=cream, lw=2 * s, solid_capstyle="round", zorder=6)
+        ry = 0.06 + 0.12 * (ty - ty.min()) / max(ty.max() - ty.min(), 1.0)
+        ax.plot(tx, ry, color=ink, lw=16 * s, solid_capstyle="round", zorder=14)
+        ax.plot(tx, ry, color=rose, lw=10 * s, solid_capstyle="round", zorder=14)
+        ax.plot(tx, ry, color=cream, lw=2 * s, solid_capstyle="round", zorder=14)
 
-    # údaje uvnitř svatozáře, tmavé tahy s krémovým lemem
-    for txt, y, hgt, mw, lw in [(temp, cy - 0.03, 0.17, R * 1.1, 3)] + \
-            ([(minmax, cy - 0.12, 0.065, R * 1.0, 1.2)] if minmax else []) + [(rain, cy - 0.21, 0.065, R * 0.8, 1.2)]:
-        tp = _text_path(txt, 0, 0, hgt, mw)
-        (x0, _), (x1, _) = tp.get_extents().get_points()
-        tp = _text_path(txt, cx - (x1 - x0) / 2, y, hgt, mw)
-        ax.add_patch(PathPatch(tp, facecolor=ink, edgecolor=ink, lw=lw * 0.5 * s, zorder=7))
+    # rám
+    from matplotlib.patches import FancyBboxPatch
+    ax.add_patch(FancyBboxPatch((0.02, 0.02), A - 0.04, 0.96, boxstyle="round,pad=0,rounding_size=0.04",
+                                fill=False, edgecolor=ink, lw=7 * s, zorder=15))
 
+    _outlined_texts(ax, d, s, A, big=(0.05, 0.64, 0.28, 0.40), small_x=0.04, small_w=0.30,
+                    small_y=(0.52, 0.42, 0.08), dark=ink)
     fig.savefig(path, dpi=100)
     plt.close(fig)
     _finish(path, s, mode=3, blur=0.4)
 
 
-def render_mondrian(d, path, size):
-    """De Stijl à la Piet Mondrian: bílá pole, silná černá mřížka, základní
-    barvy. Spodní pás je 24 hodin (vlevo před 24 h, vpravo teď): výška
-    barevného pole = teplota, červená = teplejší polovina dne, žlutá = chladnější,
-    modrá = pršelo. Údaje jsou v bílých polích."""
+def _season(now):
+    return {12: "zima", 1: "zima", 2: "zima", 3: "jaro", 4: "jaro", 5: "jaro",
+            6: "leto", 7: "leto", 8: "leto"}.get(now.month, "podzim")
+
+
+def render_lada(d, path, size, season=None):
+    """Naivní styl à la Josef Lada: česká vesnice podle ročního období
+    (chalupy s červenými střechami, kostelík s cibulkou, stromy, kouř
+    z komínů, v zimě sníh a sněhulák). Kopce za vesnicí kopírují průběh
+    teploty za 24 h, srážky padají v hodinách, kdy pršelo (pod +1 °C jako sníh)."""
+    import random
+
     import numpy as np
-    from matplotlib.patches import PathPatch, Rectangle
+    from matplotlib.patches import Circle, Ellipse, Polygon, Rectangle
 
     w, h = (int(x) for x in size.lower().split("x"))
     s = h / 600
     A = w / h
-    t_now, temp, minmax, rain = _data_texts(d)
-    black, white = (0.08, 0.08, 0.08), (0.97, 0.96, 0.93)
-    red, yellow, blue = (0.80, 0.13, 0.12), (0.97, 0.80, 0.10), (0.10, 0.25, 0.62)
-    lw = 9 * s
+    rnd = random.Random(int(d["now"].timestamp()) // 1800 + 11)
+    t_now = _data_texts(d)[0]
+    season = season or _season(d["now"])
+    ink = (0.15, 0.12, 0.10)
+    look = {
+        "zima": dict(sky=((0.62, 0.72, 0.86), (0.90, 0.92, 0.95)), hill=(0.93, 0.95, 0.98),
+                     hill2=(0.82, 0.87, 0.94), tree=None, ground=(0.97, 0.98, 1.0)),
+        "jaro": dict(sky=((0.50, 0.72, 0.92), (0.88, 0.94, 0.98)), hill=(0.55, 0.75, 0.35),
+                     hill2=(0.45, 0.65, 0.40), tree=(0.98, 0.85, 0.90), ground=(0.62, 0.80, 0.38)),
+        "leto": dict(sky=((0.35, 0.60, 0.90), (0.85, 0.92, 0.98)), hill=(0.90, 0.78, 0.30),
+                     hill2=(0.35, 0.58, 0.28), tree=(0.25, 0.50, 0.22), ground=(0.40, 0.65, 0.28)),
+        "podzim": dict(sky=((0.60, 0.68, 0.78), (0.92, 0.86, 0.74)), hill=(0.72, 0.58, 0.32),
+                       hill2=(0.55, 0.48, 0.30), tree=(0.88, 0.52, 0.18), ground=(0.62, 0.55, 0.30)),
+    }[season]
 
     fig, ax = _canvas(w, h)
-    ax.add_patch(Rectangle((0, 0), A, 1, color=white))
+    top, bot = np.array(look["sky"][0]), np.array(look["sky"][1])
+    g = np.linspace(0, 1, 200)[:, None, None]
+    ax.imshow(top * (1 - g) + bot * g, extent=(0, A, 0, 1), aspect="auto", origin="upper", zorder=0)
 
-    # spodní pás: graf 24 hodin
+    # slunce / měsíc
+    sun_col = (0.98, 0.90, 0.55) if season != "zima" else (0.98, 0.96, 0.85)
+    ax.add_patch(Circle((A * 0.86, 0.84), 0.07, facecolor=sun_col, edgecolor=ink, lw=3 * s, zorder=1))
+
+    # zadní kopce = průběh teploty za 24 h
     end = d["now"]
-    base, top = 0.0, 0.36
-    temps = [v for _, v in d["temp_series"]]
-    lo, hi = (min(temps), max(temps)) if temps else (0, 1)
-    mid = (lo + hi) / 2
-    rain_by_hour = {int((end - t).total_seconds() // 3600): mm for t, mm in d["rain_series"]}
-    cw = A / 24
-    for i in range(24):
-        ago = 23 - i
-        hour_t = [v for t, v in d["temp_series"] if int((end - t).total_seconds() // 3600) == ago]
-        tv = np.mean(hour_t) if hour_t else mid
-        val = (tv - lo) / max(hi - lo, 1.0)
-        col = blue if rain_by_hour.get(ago, 0) > 0 else (red if tv >= mid else yellow)
-        ax.add_patch(Rectangle((i * cw, base), cw, 0.06 + (top - 0.08) * val, color=col))
-        ax.plot([i * cw, i * cw], [base, top], color=black, lw=lw * (0.6 if i % 6 else 1.0))
-    ax.plot([0, A], [top, top], color=black, lw=lw * 1.3)
+    xs = np.linspace(0, A, 300)
+    if d["temp_series"]:
+        tx = np.array([A * (1 - (end - t).total_seconds() / 86400) for t, _ in d["temp_series"]])
+        ty = np.array([v for _, v in d["temp_series"]])
+        ridge = 0.40 + 0.18 * (np.interp(xs, tx, ty) - ty.min()) / max(ty.max() - ty.min(), 1.0)
+    else:
+        ridge = np.full_like(xs, 0.48)
+    ax.fill_between(xs, 0, ridge, facecolor=look["hill2"], edgecolor=ink, lw=3 * s, zorder=2)
+    mid = 0.30 + 0.05 * np.sin(xs * 2.2 + 1)
+    ax.fill_between(xs, 0, mid, facecolor=look["hill"], edgecolor=ink, lw=3 * s, zorder=3)
+    front = 0.14 + 0.04 * np.sin(xs * 1.6 + 2.5)
+    ax.fill_between(xs, 0, front, facecolor=look["ground"], edgecolor=ink, lw=3 * s, zorder=6)
+    if season in ("leto", "podzim"):  # políčka na prostředním kopci
+        for j in range(6):
+            x0 = A * (0.40 + j * 0.09)
+            y0 = float(np.interp(x0, xs, mid))
+            ax.plot([x0, x0 + 0.06], [y0 - 0.03, y0 - 0.08], color=ink, lw=1.5 * s, alpha=0.6, zorder=4)
 
-    # horní kompozice
-    xs = A * 0.64
-    ax.plot([xs, xs], [top, 1], color=black, lw=lw * 1.3)
-    ax.plot([xs, A], [0.68, 0.68], color=black, lw=lw)
-    ax.plot([A * 0.91, A * 0.91], [0.68, 1], color=black, lw=lw)
-    ax.add_patch(Rectangle((A * 0.91, 0.68), A * 0.09, 0.32, color=red if t_now >= 10 else blue))
-    ax.add_patch(Rectangle((0, 0.88), A * 0.10, 0.12, color=yellow))
-    ax.plot([A * 0.10, A * 0.10], [0.88, 1], color=black, lw=lw)
-    ax.plot([0, A * 0.10], [0.88, 0.88], color=black, lw=lw)
+    def tree(x, y, sc):
+        ax.add_patch(Rectangle((x - 0.008 * sc, y), 0.016 * sc, 0.06 * sc, facecolor=(0.40, 0.26, 0.16),
+                               edgecolor=ink, lw=2 * s, zorder=5))
+        if look["tree"] is None:  # zimní holé větve se sněhem
+            for a in (-0.6, 0, 0.6):
+                ax.plot([x, x + 0.04 * sc * np.sin(a)], [y + 0.05 * sc, y + 0.10 * sc], color=ink, lw=3 * s, zorder=5)
+            ax.add_patch(Ellipse((x, y + 0.11 * sc), 0.08 * sc, 0.04 * sc, facecolor="white", edgecolor=ink,
+                                 lw=1.5 * s, zorder=5))
+        else:
+            ax.add_patch(Circle((x, y + 0.10 * sc), 0.05 * sc, facecolor=look["tree"], edgecolor=ink, lw=2.5 * s, zorder=5))
 
-    def put(txt, x0, x1, y0, y1, frac):
-        tp = _text_path(txt, 0, 0, (y1 - y0) * frac, (x1 - x0) * 0.85)
-        (a0, b0), (a1, b1) = tp.get_extents().get_points()
-        tp = _text_path(txt, (x0 + x1) / 2 - (a1 - a0) / 2, (y0 + y1) / 2 - (b1 - b0) / 2,
-                        (y1 - y0) * frac, (x1 - x0) * 0.85)
-        ax.add_patch(PathPatch(tp, facecolor=black, edgecolor="none"))
+    def cottage(x, y, sc):
+        wall = (0.97, 0.93, 0.80)
+        ax.add_patch(Rectangle((x, y), 0.10 * sc, 0.07 * sc, facecolor=wall, edgecolor=ink, lw=2.5 * s, zorder=5))
+        ax.add_patch(Polygon([(x - 0.012 * sc, y + 0.07 * sc), (x + 0.05 * sc, y + 0.13 * sc),
+                              (x + 0.112 * sc, y + 0.07 * sc)], facecolor=(0.78, 0.22, 0.15), edgecolor=ink,
+                             lw=2.5 * s, zorder=5))
+        if season == "zima":
+            ax.add_patch(Polygon([(x + 0.01 * sc, y + 0.08 * sc), (x + 0.05 * sc, y + 0.125 * sc),
+                                  (x + 0.09 * sc, y + 0.08 * sc)], facecolor="white", edgecolor="none", zorder=5))
+        for wx in (0.015, 0.06):
+            ax.add_patch(Rectangle((x + wx * sc, y + 0.02 * sc), 0.022 * sc, 0.025 * sc,
+                                   facecolor=(0.98, 0.85, 0.45), edgecolor=ink, lw=1.5 * s, zorder=5))
+        cx = x + 0.075 * sc
+        ax.add_patch(Rectangle((cx, y + 0.09 * sc), 0.012 * sc, 0.04 * sc, facecolor=(0.70, 0.20, 0.15),
+                               edgecolor=ink, lw=1.5 * s, zorder=5))
+        yy = np.linspace(0, 0.10 * sc, 30)
+        ax.plot(cx + 0.006 * sc + 0.012 * sc * np.sin(yy * 60 / sc), y + 0.13 * sc + yy, color=(0.55, 0.55, 0.58),
+                lw=3 * s, alpha=0.7, zorder=5)
 
-    put(temp, A * 0.10, xs, top, 0.88, 0.55)
-    if minmax:
-        put(minmax, xs, A * 0.91, 0.68, 1.0, 0.30)
-    put(rain, xs, A, top, 0.68, 0.32)
+    # kostelík s cibulkou
+    chx = A * 0.52
+    chy = float(np.interp(chx, xs, mid)) - 0.03
+    ax.add_patch(Rectangle((chx, chy), 0.10, 0.08, facecolor=(0.97, 0.93, 0.82), edgecolor=ink, lw=2.5 * s, zorder=5))
+    ax.add_patch(Rectangle((chx + 0.075, chy), 0.04, 0.16, facecolor=(0.97, 0.93, 0.82), edgecolor=ink, lw=2.5 * s, zorder=5))
+    ax.add_patch(Ellipse((chx + 0.095, chy + 0.18), 0.05, 0.05, facecolor=(0.30, 0.50, 0.35), edgecolor=ink, lw=2.5 * s, zorder=5))
+    ax.plot([chx + 0.095, chx + 0.095], [chy + 0.205, chy + 0.25], color=ink, lw=2.5 * s, zorder=5)
+    ax.plot([chx + 0.085, chx + 0.105], [chy + 0.235, chy + 0.235], color=ink, lw=2.5 * s, zorder=5)
+    ax.add_patch(Polygon([(chx - 0.01, chy + 0.08), (chx + 0.04, chy + 0.12), (chx + 0.085, chy + 0.08)],
+                         facecolor=(0.78, 0.22, 0.15), edgecolor=ink, lw=2.5 * s, zorder=5))
 
+    for x, sc in [(A * 0.36, 0.9), (A * 0.66, 1.0), (A * 0.80, 0.85), (A * 0.93, 0.8)]:
+        cottage(x, float(np.interp(x, xs, mid)) - 0.035, sc)
+    for x, sc in [(A * 0.33, 0.9), (A * 0.47, 0.8), (A * 0.63, 0.75), (A * 0.77, 0.9), (A * 0.98, 0.8)]:
+        tree(x, float(np.interp(x, xs, mid)) - 0.03, sc)
+
+    # vpředu: v zimě sněhulák, jinak plot
+    fx = A * 0.70
+    fy = float(np.interp(fx, xs, front)) - 0.02
+    if season == "zima":
+        for r, dy in [(0.06, 0.0), (0.045, 0.09), (0.032, 0.16)]:
+            ax.add_patch(Circle((fx, fy + 0.06 + dy), r, facecolor="white", edgecolor=ink, lw=3 * s, zorder=7))
+        ax.add_patch(Rectangle((fx - 0.03, fy + 0.245), 0.06, 0.012, color=ink, zorder=7))
+        ax.add_patch(Rectangle((fx - 0.018, fy + 0.255), 0.036, 0.04, color=ink, zorder=7))
+        ax.add_patch(Polygon([(fx, fy + 0.22), (fx + 0.04, fy + 0.215), (fx, fy + 0.21)], color=(0.95, 0.50, 0.15), zorder=7))
+    else:
+        for j in range(12):
+            x = A * 0.45 + j * 0.05
+            y = float(np.interp(x, xs, front)) - 0.04
+            ax.add_patch(Rectangle((x, y), 0.012, 0.07, facecolor=(0.65, 0.45, 0.25), edgecolor=ink, lw=1.5 * s, zorder=7))
+        ax.plot([A * 0.45, A * 0.45 + 0.6], [float(np.interp(A * 0.45, xs, front)) + 0.0] * 2, color=ink, lw=2 * s, zorder=7)
+
+    # srážky v hodinách, kdy pršelo (pod +1 °C sníh)
+    snow = t_now < 1
+    for t, mm in d["rain_series"]:
+        x0 = A * (1 - (end - t).total_seconds() / 86400)
+        for _ in range(int(min(mm, 10) * 20)):
+            x, y = x0 + rnd.random() * A / 24, rnd.uniform(0.15, 0.98)
+            if snow:
+                ax.add_patch(Circle((x, y), 0.006, color="white", zorder=8))
+            else:
+                ax.plot([x, x - 0.006], [y, y - 0.03], color=(0.35, 0.45, 0.70), lw=2 * s, alpha=0.7, zorder=8)
+
+    _outlined_texts(ax, d, s, A, big=(0.05, 0.66, 0.28, 0.45), small_x=0.04, small_w=0.28,
+                    small_y=(0.55, 0.45, 0.08), dark=ink)
     fig.savefig(path, dpi=100)
     plt.close(fig)
+    _finish(path, s, mode=3, blur=0.3)
 
 
 def render_kupka(d, path, size):
