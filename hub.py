@@ -244,6 +244,7 @@ def main():
     p.add_argument("--demo", metavar="PNG", help="vykreslit vymyšlená data do souboru a skončit")
     p.add_argument("--state", default="state.json", help="soubor se stavem (refresh token Netatmo)")
     p.add_argument("--out", default="hub.png")
+    p.add_argument("--no-upload", action="store_true", help="jen vykreslit, nenahrávat do Google Fotek")
     args = p.parse_args()
     size = os.environ.get("HUB_SIZE") or "1024x600"
 
@@ -261,6 +262,9 @@ def main():
         with open(args.state, "w") as f:
             json.dump(state, f)
     render(data, args.out, size)
+    if args.no_upload:
+        print(f"vykresleno do {args.out}, upload vypnutý")
+        return
     upload(args.out, os.environ.get("GPHOTOS_ALBUM") or "Netatmo Hub")
 
 
