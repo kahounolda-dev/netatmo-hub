@@ -1,1 +1,42 @@
-# netatmo-hub
+# Netatmo → Nest Hub
+
+Každých 30 minut GitHub Action [`.github/workflows/netatmo-hub.yml`](.github/workflows/netatmo-hub.yml) stáhne data z meteostanice Netatmo, vykreslí obrázek (hlavně venkovní teplota a srážky za posledních 24 h, drobně teplota a CO₂ doma) a nahraje ho do alba **Netatmo Hub** v Google Fotkách. V albu nechává jen nejnovější obrázek.
+
+## Soubory
+
+- `hub.py` — stažení dat, vykreslení, upload. `python hub.py --demo out.png` vykreslí náhled z vymyšlených dat bez přístupu k API.
+- `requirements.txt` — závislosti (matplotlib, requests)
+
+## Jednorázové nastavení
+
+Hodnoty se zadávají do tohohle repa: **Settings → Secrets and variables → Actions → New repository secret**. Dokud nejsou vyplněné, Action se jen přeskočí.
+
+### 1. Netatmo
+
+1. Na <https://dev.netatmo.com> → *My apps* → *Create* (název třeba „Nest Hub dashboard“, popis libovolný).
+2. Na stránce aplikace v sekci *Token generator* zvolit scope `read_station` → *Generate token* → potvrdit.
+3. Secrets: `NETATMO_CLIENT_ID`, `NETATMO_CLIENT_SECRET`, `NETATMO_REFRESH_TOKEN`.
+
+Netatmo refresh token při každém použití rotuje; aktuální se drží v šifrované cache Actions (`state.enc`, klíčem je client secret). Kdyby se cache ztratila a běh padal na autorizaci, stačí vygenerovat nový token a přepsat `NETATMO_REFRESH_TOKEN`.
+
+### 2. Google Fotky
+
+1. <https://console.cloud.google.com> → nový projekt (např. „netatmo-hub“) → *APIs & Services → Library* → zapnout **Photos Library API**.
+2. *OAuth consent screen*: typ External, vyplnit název a e-mail, přidat se jako test user. Pak **Publish app → In production** (jinak refresh token po 7 dnech vyprší; ověření od Googlu pro vlastní použití není potřeba, při přihlášení jen proklikat varování „neověřená aplikace“).
+3. *Credentials → Create credentials → OAuth client ID*, typ **Web application**, Authorized redirect URI `https://developers.google.com/oauthplayground`.
+4. Na <https://developers.google.com/oauthplayground> → ozubené kolečko → *Use your own OAuth credentials* → vložit client ID a secret. Do pole scopes vložit
+   `https://www.googleapis.com/auth/photoslibrary.appendonly https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata https://www.googleapis.com/auth/photoslibrary.edit.appcreateddata`
+   → *Authorize APIs* → přihlásit se → *Exchange authorization code for tokens* → zkopírovat **Refresh token**.
+5. Secrets: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`.
+
+### 3. Spuštění a Nest Hub
+
+1. *Actions → Netatmo -> Nest Hub → Run workflow* (první běh založí album „Netatmo Hub“).
+2. V aplikaci Google Home: Nest Hub → *Nastavení zařízení → Fotorámeček → Google Fotky* → vybrat album **Netatmo Hub**.
+3. Volitelně repository *variable* `HUB_SIZE` (výchozí `1024x600` pro Nest Hub, `1280x800` pro Nest Hub Max).
+
+## Omezení
+
+- Hub si album obnovuje s prodlevou, obrázek na displeji tak může být starší než poslední běh. Čas aktualizace je vpravo dole.
+- Starší obrázky se z alba odebírají, ale v knihovně Google Fotek zůstávají (API je mazat neumí). Občas je smazat ručně (hledat „netatmo-“).
+- Soukromé repo má zdarma 2000 minut Actions měsíčně; běh každých 30 min se do toho vejde.

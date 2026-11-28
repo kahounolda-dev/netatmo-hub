@@ -1,0 +1,75 @@
+name: Netatmo -> Nest Hub
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: netatmo-hub
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      NETATMO_CLIENT_ID: ${{ secrets.NETATMO_CLIENT_ID }}
+      NETATMO_CLIENT_SECRET: ${{ secrets.NETATMO_CLIENT_SECRET }}
+      NETATMO_REFRESH_TOKEN: ${{ secrets.NETATMO_REFRESH_TOKEN }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      HUB_SIZE: ${{ vars.HUB_SIZE }}
+    steps:
+      - name: Kontrola secrets
+        id: check
+        run: |
+          if [ -z "$NETATMO_REFRESH_TOKEN" ] || [ -z "$GOOGLE_REFRESH_TOKEN" ]; then
+            echo "::notice::Secrets pro Netatmo/Google ještě nejsou nastavené, běh se přeskakuje."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.ready == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Obnovit stav (rotující refresh token Netatmo)
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: state.enc
+          key: netatmo-state-${{ github.run_id }}
+          restore-keys: netatmo-state-
+
+      - name: Aktualizovat obrázek
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          pip install -q -r requirements.txt
+          if [ -f state.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:NETATMO_CLIENT_SECRET -in state.enc -out state.json || rm -f state.json
+          fi
+          python hub.py --state state.json --out hub.png
+
+      - name: Zašifrovat stav
+        if: always() && steps.check.outputs.ready == 'true'
+        run: |
+          if [ -f state.json ]; then
+            openssl enc -aes-256-cbc -pbkdf2 -pass env:NETATMO_CLIENT_SECRET -in state.json -out state.enc
+            rm state.json
+          fi
+
+      - name: Uložit stav
+        if: always() && steps.check.outputs.ready == 'true' && hashFiles('state.enc') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: state.enc
+          key: netatmo-state-${{ github.run_id }}
