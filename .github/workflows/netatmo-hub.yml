@@ -9,6 +9,11 @@ on:
         description: "Test: nahrát jen čistou fotku bez textu"
         type: boolean
         default: false
+      style:
+        description: "Styl obrázku (prázdné = podle proměnné HUB_STYLE)"
+        type: choice
+        options: ["", photo, minimal, dashboard]
+        default: ""
 
 concurrency:
   group: netatmo-hub
@@ -26,7 +31,7 @@ jobs:
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
       HUB_SIZE: ${{ vars.HUB_SIZE }}
-      HUB_STYLE: ${{ vars.HUB_STYLE }}
+      HUB_STYLE: ${{ inputs.style || vars.HUB_STYLE }}
     steps:
       - name: Kontrola secrets
         id: check
