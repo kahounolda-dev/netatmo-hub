@@ -279,26 +279,33 @@ def album_id(session, title):
     return r.json()["id"]
 
 
-def as_photo(png_path):
-    """Převede PNG na JPG s EXIF jako z fotoaparátu. Fotorámeček Google Fotek
-    vynechává obrázky, které vypadají jako snímky obrazovky (PNG bez EXIF)."""
+def as_photos(src_path, copies):
+    """Uloží obrázek jako `copies` JPG s EXIF jako z fotoaparátu.
+    Fotorámeček Google Fotek vynechává obrázky, které vypadají jako snímky
+    obrazovky, a s jedinou fotkou v albu ukazuje náhodné obrázky; kopie se
+    liší jen v EXIF (čas, ImageUniqueID), aby je Fotky nesloučily."""
     from PIL import Image
 
-    jpg_path = os.path.splitext(png_path)[0] + ".jpg"
-    now = datetime.now(TZ).strftime("%Y:%m:%d %H:%M:%S")
-    img = Image.open(png_path).convert("RGB")
-    exif = Image.Exif()
-    exif[0x010F] = "Netatmo"          # Make
-    exif[0x0110] = "Weather Station"  # Model
-    exif[0x0132] = now                # DateTime
-    exif.get_ifd(0x8769)[0x9003] = now  # DateTimeOriginal
-    img.save(jpg_path, "JPEG", quality=92, exif=exif)
-    return jpg_path
+    img = Image.open(src_path).convert("RGB")
+    base = os.path.splitext(src_path)[0]
+    now = datetime.now(TZ)
+    paths = []
+    for i in range(copies):
+        t = (now + timedelta(seconds=i)).strftime("%Y:%m:%d %H:%M:%S")
+        exif = Image.Exif()
+        exif[0x010F] = "Netatmo"          # Make
+        exif[0x0110] = "Weather Station"  # Model
+        exif[0x0132] = t                  # DateTime
+        sub = exif.get_ifd(0x8769)
+        sub[0x9003] = t                   # DateTimeOriginal
+        sub[0xA420] = f"{now:%Y%m%d%H%M%S}{i:02d}".ljust(32, "0")  # ImageUniqueID
+        path = f"{base}-{i + 1}.jpg"
+        img.save(path, "JPEG", quality=92, exif=exif)
+        paths.append(path)
+    return paths
 
 
-def upload(path, title):
-    if not path.lower().endswith(".jpg"):
-        path = as_photo(path)
+def upload(path, title, copies=2):
     session = requests.Session()
     session.headers["Authorization"] = f"Bearer {google_token()}"
     aid = album_id(session, title)
@@ -315,24 +322,25 @@ def upload(path, title):
         if not page:
             break
 
-    with open(path, "rb") as f:
-        r = session.post(f"{PHOTOS}/uploads", data=f.read(), headers={
-            "Content-Type": "application/octet-stream",
-            "X-Goog-Upload-Content-Type": "image/jpeg",
-            "X-Goog-Upload-Protocol": "raw",
-        }, timeout=60)
-    r.raise_for_status()
-    name = f"netatmo-{datetime.now(TZ):%Y%m%d-%H%M}.jpg"
-    r = session.post(f"{PHOTOS}/mediaItems:batchCreate", json={
-        "albumId": aid, "newMediaItems": [{"simpleMediaItem": {"uploadToken": r.text, "fileName": name}}],
-    }, timeout=60)
+    items = []
+    stamp = f"{datetime.now(TZ):%Y%m%d-%H%M}"
+    for i, jpg in enumerate(as_photos(path, copies)):
+        with open(jpg, "rb") as f:
+            r = session.post(f"{PHOTOS}/uploads", data=f.read(), headers={
+                "Content-Type": "application/octet-stream",
+                "X-Goog-Upload-Content-Type": "image/jpeg",
+                "X-Goog-Upload-Protocol": "raw",
+            }, timeout=60)
+        r.raise_for_status()
+        items.append({"simpleMediaItem": {"uploadToken": r.text, "fileName": f"netatmo-{stamp}-{i + 1}.jpg"}})
+    r = session.post(f"{PHOTOS}/mediaItems:batchCreate", json={"albumId": aid, "newMediaItems": items}, timeout=60)
     r.raise_for_status()
 
-    # v albu nechat jen nejnovější obrázek (z knihovny Fotek API mazat neumí)
+    # v albu nechat jen nově nahrané kopie (z knihovny Fotek API mazat neumí)
     for i in range(0, len(old), 50):
         session.post(f"{PHOTOS}/albums/{aid}:batchRemoveMediaItems",
                      json={"mediaItemIds": old[i:i + 50]}, timeout=30).raise_for_status()
-    print(f"nahráno {name}, z alba odebráno {len(old)} starších")
+    print(f"nahráno {len(items)}× netatmo-{stamp}, z alba odebráno {len(old)} starších")
 
 
 def main():

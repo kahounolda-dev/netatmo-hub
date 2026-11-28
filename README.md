@@ -1,6 +1,6 @@
 # Netatmo → Nest Hub
 
-Každých 30 minut GitHub Action [`.github/workflows/netatmo-hub.yml`](.github/workflows/netatmo-hub.yml) stáhne data z meteostanice Netatmo, vykreslí obrázek (hlavně venkovní teplota a srážky za posledních 24 h, drobně teplota a CO₂ doma) a nahraje ho do alba **Netatmo Hub** v Google Fotkách. V albu nechává jen nejnovější obrázek.
+Každých 30 minut GitHub Action [`.github/workflows/netatmo-hub.yml`](.github/workflows/netatmo-hub.yml) stáhne data z meteostanice Netatmo, vykreslí obrázek (hlavně venkovní teplota a srážky za posledních 24 h, drobně teplota a CO₂ doma) a nahraje ho do alba **Netatmo Hub** v Google Fotkách. V albu nechává jen aktuální obrázek ve dvou kopiích (s jedinou fotkou v albu ukazuje Hub náhodné obrázky).
 
 ## Soubory
 
