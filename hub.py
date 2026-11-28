@@ -583,7 +583,7 @@ def main():
         return
 
     if args.plain_test:
-        upload([_here("bg.jpg"), _here("bg2.jpg")], os.environ.get("GPHOTOS_ALBUM") or "Netatmo Hub")
+        upload([_here("bg.jpg")], os.environ.get("GPHOTOS_ALBUM") or "Netatmo Hub")
         return
 
     state = {}
