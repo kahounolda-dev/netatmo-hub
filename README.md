@@ -1,6 +1,6 @@
 # Netatmo → Nest Hub
 
-Každých 30 minut GitHub Action [`.github/workflows/netatmo-hub.yml`](.github/workflows/netatmo-hub.yml) stáhne data z meteostanice Netatmo, vykreslí obrázky (venkovní teplota, min/max a srážky za posledních 24 h) a nahraje je do alba **Netatmo Hub** v Google Fotkách. V albu nechává jen aktuální sadu obrázků.
+Každých 10 minut GitHub Action [`.github/workflows/netatmo-hub.yml`](.github/workflows/netatmo-hub.yml) stáhne data z meteostanice Netatmo, vykreslí obrázky (venkovní teplota, min/max a srážky za posledních 24 h) a nahraje je do alba **Netatmo Hub** v Google Fotkách. V albu nechává jen aktuální sadu obrázků.
 
 ## Soubory
 
@@ -45,4 +45,4 @@ Netatmo refresh token při každém použití rotuje; aktuální se drží v ši
 
 - Hub si album obnovuje s prodlevou, obrázek na displeji tak může být starší než poslední běh. Čas aktualizace je vpravo dole.
 - Starší obrázky se z alba odebírají, ale v knihovně Google Fotek zůstávají (API je mazat neumí). Občas je smazat ručně (hledat „netatmo-“).
-- Soukromé repo má zdarma 2000 minut Actions měsíčně; běh každých 30 min se do toho vejde.
+- Repo je veřejné, takže GitHub Actions běží bez limitu minut (soukromé repo má jen 2000 min/měsíc, na běh každých 10 min by nestačilo). Secrets zůstávají skryté; artefakty běhů (obrázky) jsou 2 dny veřejně ke stažení.
