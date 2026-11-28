@@ -122,31 +122,33 @@ def render(d, path, size):
     temps = [v for _, v in d["temp_series"]]
     rain_total = sum(v for _, v in d["rain_series"])
 
-    # levá polovina: venkovní teplota
-    fig.text(0.05, 0.88, "Venku", color=MUTED, fontsize=22 * s)
-    fig.text(0.05, 0.56, f"{fmt(d['outdoor_temp'])}°", color=TEMP, fontsize=120 * s, fontweight="bold")
+    # Nest Hub kreslí ve fotorámečku vlevo dole hodiny, datum a počasí
+    # (zhruba 30 % šířky × 40 % výšky), proto tam nic není.
+
+    # vlevo nahoře: venkovní teplota a doma
+    fig.text(0.05, 0.86, "Venku", color=MUTED, fontsize=22 * s)
+    fig.text(0.05, 0.60, f"{fmt(d['outdoor_temp'])}°", color=TEMP, fontsize=120 * s, fontweight="bold")
     if temps:
-        fig.text(0.05, 0.41, f"min {fmt(min(temps))}°   max {fmt(max(temps))}°   (24 h)", color=FG, fontsize=18 * s)
+        fig.text(0.05, 0.51, f"min {fmt(min(temps))}°   max {fmt(max(temps))}°   (24 h)", color=FG, fontsize=18 * s)
+    fig.text(0.05, 0.45, f"Doma {fmt(d['indoor_temp'])}°   CO₂ {fmt(d['co2'], 0)} ppm", color=MUTED, fontsize=16 * s)
 
-    # pravá polovina: srážky
-    fig.text(0.56, 0.88, "Srážky za 24 h", color=MUTED, fontsize=22 * s)
-    fig.text(0.56, 0.66, f"{fmt(rain_total)} mm", color=RAIN, fontsize=60 * s, fontweight="bold")
+    # vpravo: srážky a pod nimi průběh teploty
+    fig.text(0.56, 0.86, "Srážky za 24 h", color=MUTED, fontsize=22 * s)
+    fig.text(0.56, 0.73, f"{fmt(rain_total)} mm", color=RAIN, fontsize=48 * s, fontweight="bold")
 
-    # graf teploty
-    ax_t = fig.add_axes([0.05, 0.12, 0.43, 0.21], facecolor=BG)
+    ax_r = fig.add_axes([0.56, 0.45, 0.40, 0.24], facecolor=BG)
+    if d["rain_series"]:
+        x, y = zip(*d["rain_series"])
+        ax_r.bar(x, y, width=1 / 24 * 0.8, align="edge", color=RAIN)
+        ax_r.set_ylim(0, max(1.0, max(y) * 1.15))
+
+    fig.text(0.56, 0.35, "Teplota venku za 24 h", color=MUTED, fontsize=14 * s)
+    ax_t = fig.add_axes([0.56, 0.10, 0.40, 0.22], facecolor=BG)
     if d["temp_series"]:
         x, y = zip(*d["temp_series"])
         ax_t.plot(x, y, color=TEMP, lw=2.5 * s)
         ax_t.fill_between(x, y, min(y) - 1, color=TEMP, alpha=0.12)
         ax_t.set_ylim(min(y) - 1, max(y) + 1)
-
-    # graf srážek po hodinách
-    ax_r = fig.add_axes([0.56, 0.12, 0.40, 0.46], facecolor=BG)
-    if d["rain_series"]:
-        x, y = zip(*d["rain_series"])
-        ax_r.bar(x, y, width=1 / 24 * 0.8, align="edge", color=RAIN)
-        ax_r.set_ylim(0, max(1.0, max(y) * 1.15))
-    ax_r.set_ylabel("mm/h", color=MUTED, fontsize=12 * s)
 
     end = d["now"]
     for ax in (ax_t, ax_r):
@@ -160,11 +162,9 @@ def render(d, path, size):
         ax.grid(axis="y", color="#2a323a", lw=0.8)
         ax.set_axisbelow(True)
 
-    # patička: doma + čas aktualizace (aby šlo poznat zastaralý obrázek)
+    # čas aktualizace vpravo nahoře (aby šlo poznat zastaralý obrázek)
     at = d["outdoor_at"] or d["now"]
-    foot = f"Doma {fmt(d['indoor_temp'])}°   CO₂ {fmt(d['co2'], 0)} ppm"
-    fig.text(0.05, 0.03, foot, color=FG, fontsize=15 * s)
-    fig.text(0.96, 0.03, f"aktualizace {at:%-d. %-m. %H:%M}", color=MUTED, fontsize=15 * s, ha="right")
+    fig.text(0.96, 0.95, f"aktualizace {at:%-d. %-m. %H:%M}", color=MUTED, fontsize=13 * s, ha="right")
 
     fig.savefig(path, dpi=dpi, facecolor=BG)
     plt.close(fig)

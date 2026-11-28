@@ -37,6 +37,8 @@ Netatmo refresh token při každém použití rotuje; aktuální se drží v ši
 
 ## Omezení
 
+- Nest Hub ve fotorámečku kreslí vlevo dole hodiny, datum a počasí; rozvržení obrázku tenhle roh nechává prázdný.
+
 - Hub si album obnovuje s prodlevou, obrázek na displeji tak může být starší než poslední běh. Čas aktualizace je vpravo dole.
 - Starší obrázky se z alba odebírají, ale v knihovně Google Fotek zůstávají (API je mazat neumí). Občas je smazat ručně (hledat „netatmo-“).
 - Soukromé repo má zdarma 2000 minut Actions měsíčně; běh každých 30 min se do toho vejde.
