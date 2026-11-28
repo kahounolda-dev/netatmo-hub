@@ -14,6 +14,10 @@ on:
         type: choice
         options: ["", photo, minimal, dashboard]
         default: ""
+      size:
+        description: "Rozlišení obrázku, např. 2048x1200 (prázdné = podle proměnné HUB_SIZE)"
+        type: string
+        default: ""
 
 concurrency:
   group: netatmo-hub
@@ -30,7 +34,7 @@ jobs:
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
-      HUB_SIZE: ${{ vars.HUB_SIZE }}
+      HUB_SIZE: ${{ inputs.size || vars.HUB_SIZE }}
       HUB_STYLE: ${{ inputs.style || vars.HUB_STYLE }}
     steps:
       - name: Kontrola secrets
