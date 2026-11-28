@@ -211,7 +211,25 @@ def album_id(session, title):
     return r.json()["id"]
 
 
+def as_photo(png_path):
+    """Převede PNG na JPG s EXIF jako z fotoaparátu. Fotorámeček Google Fotek
+    vynechává obrázky, které vypadají jako snímky obrazovky (PNG bez EXIF)."""
+    from PIL import Image
+
+    jpg_path = os.path.splitext(png_path)[0] + ".jpg"
+    now = datetime.now(TZ).strftime("%Y:%m:%d %H:%M:%S")
+    img = Image.open(png_path).convert("RGB")
+    exif = Image.Exif()
+    exif[0x010F] = "Netatmo"          # Make
+    exif[0x0110] = "Weather Station"  # Model
+    exif[0x0132] = now                # DateTime
+    exif.get_ifd(0x8769)[0x9003] = now  # DateTimeOriginal
+    img.save(jpg_path, "JPEG", quality=92, exif=exif)
+    return jpg_path
+
+
 def upload(path, title):
+    path = as_photo(path)
     session = requests.Session()
     session.headers["Authorization"] = f"Bearer {google_token()}"
     aid = album_id(session, title)
@@ -231,11 +249,11 @@ def upload(path, title):
     with open(path, "rb") as f:
         r = session.post(f"{PHOTOS}/uploads", data=f.read(), headers={
             "Content-Type": "application/octet-stream",
-            "X-Goog-Upload-Content-Type": "image/png",
+            "X-Goog-Upload-Content-Type": "image/jpeg",
             "X-Goog-Upload-Protocol": "raw",
         }, timeout=60)
     r.raise_for_status()
-    name = f"netatmo-{datetime.now(TZ):%Y%m%d-%H%M}.png"
+    name = f"netatmo-{datetime.now(TZ):%Y%m%d-%H%M}.jpg"
     r = session.post(f"{PHOTOS}/mediaItems:batchCreate", json={
         "albumId": aid, "newMediaItems": [{"simpleMediaItem": {"uploadToken": r.text, "fileName": name}}],
     }, timeout=60)
