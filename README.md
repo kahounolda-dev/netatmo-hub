@@ -1,6 +1,6 @@
 # Netatmo → Nest Hub
 
-Každých 30 minut GitHub Action [`.github/workflows/netatmo-hub.yml`](.github/workflows/netatmo-hub.yml) stáhne data z meteostanice Netatmo, vykreslí obrázek (hlavně venkovní teplota a srážky za posledních 24 h, drobně teplota a CO₂ doma) a nahraje ho do alba **Netatmo Hub** v Google Fotkách. V albu nechává jen aktuální obrázek ve dvou kopiích (s jedinou fotkou v albu ukazuje Hub náhodné obrázky).
+Každých 30 minut GitHub Action [`.github/workflows/netatmo-hub.yml`](.github/workflows/netatmo-hub.yml) stáhne data z meteostanice Netatmo, vykreslí obrázky (venkovní teplota, min/max a srážky za posledních 24 h) a nahraje je do alba **Netatmo Hub** v Google Fotkách. V albu nechává jen aktuální sadu obrázků.
 
 ## Soubory
 
@@ -33,13 +33,13 @@ Netatmo refresh token při každém použití rotuje; aktuální se drží v ši
 
 1. *Actions → Netatmo -> Nest Hub → Run workflow* (první běh založí album „Netatmo Hub“).
 2. V aplikaci Google Home: Nest Hub → *Nastavení zařízení → Fotorámeček → Google Fotky* → vybrat album **Netatmo Hub**.
-3. Volitelně repository *variable* `HUB_SIZE` (výchozí `1024x600` pro Nest Hub, `1280x800` pro Nest Hub Max).
+3. Volitelně repository *variable* `HUB_SIZE` (výchozí `2048x1200`; fotorámeček vyřazuje obrázky s nízkým rozlišením).
 
 ## Omezení
 
-- Výchozí styl `photo` (proměnná `HUB_STYLE`) kreslí údaje přes fotografii `bg.jpg` (Andrew Ridley, Unsplash, přes picsum.photos id 1018), protože čistý dashboard fotorámeček vyřazuje jako dokument. `HUB_STYLE=dashboard` vrátí původní tmavý dashboard s grafy.
+- Výchozí styl `set` (proměnná `HUB_STYLE`) nahrává tři obrázky: fotka `bg.jpg` s teplotou a srážkami v rohu, fotka `bg2.jpg` s teplotou, min/max a srážkami a „malba“ z dat (barva oblohy = teplota, hřeben kopců = průběh teploty za 24 h, tahy deště v hodinách, kdy pršelo; teplota, min/max a srážky namalované štětcem přes celou obrazovku). Fotky: Andrew Ridley a Wolfgang Lutz, Unsplash (picsum.photos id 1018 a 1036). Fotorámeček vyřazuje obrázky s větším množstvím textu (dashboard), malé údaje v rohu propustí; s jedinou fotkou v albu ukazuje náhodné obrázky. `minimal` = jen první fotka, `dashboard` = původní tmavý dashboard.
 
-- Do Fotek se nahrává JPG s EXIF (Make/Model/datum pořízení), ne PNG: fotorámeček vynechává obrázky, které vypadají jako snímky obrazovky.
+- Do Fotek se nahrává JPG s EXIF (Make/Model/datum pořízení).
 
 - Nest Hub ve fotorámečku kreslí vlevo dole hodiny, datum a počasí; rozvržení obrázku tenhle roh nechává prázdný.
 

@@ -118,71 +118,216 @@ def fmt(v, digits=1):
 
 
 def render(d, path, size):
-    """Styl podle HUB_STYLE: "photo" (výchozí) nebo "dashboard"."""
-    style = os.environ.get("HUB_STYLE") or "photo"
+    """Vykreslí obrázky podle HUB_STYLE a vrátí seznam souborů.
+    "set" (výchozí): dvě fotky s údaji v rohu a jedna malba z dat.
+    "minimal": jedna fotka s údaji v rohu. "dashboard": tmavý dashboard s grafy."""
+    style = os.environ.get("HUB_STYLE") or "set"
     if style == "dashboard":
-        return render_dashboard(d, path, size)
-    return render_photo(d, path, size, minimal=(style == "minimal"))
+        render_dashboard(d, path, size)
+        return [path]
+    if style == "minimal":
+        render_photo(d, path, size, "bg.jpg", with_minmax=False)
+        return [path]
+    base = os.path.splitext(path)[0]
+    paths = [f"{base}-1.png", f"{base}-2.png", f"{base}-3.png"]
+    render_photo(d, paths[0], size, "bg.jpg", with_minmax=False)
+    render_photo(d, paths[1], size, "bg2.jpg", with_minmax=True)
+    render_painting(d, paths[2], size)
+    return paths
 
 
-def render_photo(d, path, size, minimal=False):
-    """Údaje přes skutečnou fotografii. Fotorámeček Google Fotek vyřazuje
-    obrázky, které vypadají jako dokument nebo snímek obrazovky, proto co
-    nejméně textu a žádné osy."""
+def _here(name):
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+
+
+def _cover(img, w, h):
+    """Oříznout obrázek na poměr w:h a zmenšit na w×h."""
+    from PIL import Image
+
+    bw, bh = img.size
+    if bw / bh > w / h:
+        nw = int(bh * w / h)
+        img = img.crop(((bw - nw) // 2, 0, (bw + nw) // 2, bh))
+    else:
+        nh = int(bw * h / w)
+        img = img.crop((0, (bh - nh) // 2, bw, (bh + nh) // 2))
+    return img.resize((w, h), Image.LANCZOS)
+
+
+def render_photo(d, path, size, background, with_minmax):
+    """Skutečná fotografie a pár malých řádků v pravém horním rohu.
+    Fotorámeček Google Fotek vyřazuje obrázky s větším množstvím textu
+    (dokumenty, dashboardy), malé údaje v rohu propustí."""
     import matplotlib.patheffects as pe
     from PIL import Image
 
     w, h = (int(x) for x in size.lower().split("x"))
     dpi = 100
     s = h / 600
-    bg = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bg.jpg")).convert("RGB")
-    # oříznout na poměr displeje a zmenšit
-    bw, bh = bg.size
-    if bw / bh > w / h:
-        nw = int(bh * w / h)
-        bg = bg.crop(((bw - nw) // 2, 0, (bw + nw) // 2, bh))
-    else:
-        nh = int(bw * h / w)
-        bg = bg.crop((0, (bh - nh) // 2, bw, (bh + nh) // 2))
-    bg = bg.resize((w, h), Image.LANCZOS)
+    bg = _cover(Image.open(_here(background)).convert("RGB"), w, h)
 
     fig = plt.figure(figsize=(w / dpi, h / dpi), dpi=dpi)
     ax = fig.add_axes([0, 0, 1, 1])
     ax.imshow(bg, extent=(0, 1, 0, 1), aspect="auto")
-    # jemné ztmavení vlevo nahoře kvůli čitelnosti
-    grad = [[(0, 0, 0, max(0.0, 0.6 - 0.75 * i / 99)) for i in range(100)]]
-    ax.imshow(grad, extent=(0, 1, 0, 1), aspect="auto")
+    # jemné ztmavení v pravém horním rohu kvůli čitelnosti
+    import numpy as np
+    yy, xx = np.mgrid[0:1:120j, 0:1:200j]
+    dist = np.hypot((1 - xx) * w / h, yy)
+    shade = np.zeros((120, 200, 4))
+    shade[..., 3] = np.clip(0.55 - 0.9 * dist, 0, 0.55)
+    ax.imshow(shade, extent=(0, 1, 0, 1), aspect="auto", origin="upper")
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.axis("off")
 
     shadow = [pe.withStroke(linewidth=4 * s, foreground=(0, 0, 0, 0.45))]
-    if minimal:
-        # jen jedno malé číslo v pravém horním rohu (test filtru fotorámečku)
-        fig.text(0.96, 0.90, f"{fmt(d['outdoor_temp'])}°", color="white", fontsize=36 * s,
-                 ha="right", path_effects=shadow)
-        if os.environ.get("HUB_RAIN_LINE", "1") == "1":
-            rain_total = sum(v for _, v in d["rain_series"])
-            fig.text(0.96, 0.84, f"{fmt(rain_total)} mm", color="white", fontsize=22 * s,
-                     ha="right", path_effects=shadow)
-        fig.savefig(path, dpi=dpi)
-        plt.close(fig)
-        return
     temps = [v for _, v in d["temp_series"]]
     rain_total = sum(v for _, v in d["rain_series"])
-    temp = fmt(d["outdoor_temp"])
-    fig.text(0.05, 0.62, f"{temp}°", color="white", fontweight="bold",
-             fontsize={3: 130, 4: 110}.get(len(temp), 90) * s, path_effects=shadow)
+    lines = [(f"{fmt(d['outdoor_temp'])}°", 36)]
+    if with_minmax and temps:
+        lines.append((f"{fmt(min(temps))}° / {fmt(max(temps))}°", 20))
+    lines.append((f"{fmt(rain_total)} mm", 22))
+    y = 0.90
+    for text, fs in lines:
+        fig.text(0.96, y, text, color="white", fontsize=fs * s, ha="right", path_effects=shadow)
+        y -= (fs + 12) / 600
+    fig.savefig(path, dpi=dpi)
+    plt.close(fig)
+
+
+def _temp_color(t):
+    """Barva oblohy podle teploty: mráz modrá, kolem nuly šedomodrá, teplo oranžová."""
+    stops = [(-15, (0.16, 0.25, 0.48)), (0, (0.55, 0.65, 0.75)), (10, (0.85, 0.80, 0.62)),
+             (20, (0.95, 0.70, 0.40)), (30, (0.90, 0.40, 0.25))]
+    t = max(stops[0][0], min(stops[-1][0], t))
+    for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
+        if t <= t1:
+            k = (t - t0) / (t1 - t0)
+            return tuple(a + (b - a) * k for a, b in zip(c0, c1))
+    return stops[-1][1]
+
+
+def _paint_text(ax, text, x, y, height, color, rnd, w, h, s, max_width=0.9):
+    """Text jako malba: tvar písmen vyplněný barvou a obtažený rozechvělými
+    tahy štětcem. x, y = levý dolní roh v souřadnicích 0–1, height = výška."""
+    import numpy as np
+    from matplotlib.patches import PathPatch
+    from matplotlib.textpath import TextPath
+    from matplotlib.transforms import Affine2D
+
+    tp = TextPath((0, 0), text, size=1, prop={"weight": "bold"})
+    v = tp.vertices
+    sc = min(height / max(v[:, 1].max() - v[:, 1].min(), 1e-6),
+             max_width / max((v[:, 0].max() - v[:, 0].min()) * h / w, 1e-6))
+    k = sc * (v[:, 1].max() - v[:, 1].min()) / 0.5  # menší písmo = jemnější tahy
+    tr = (Affine2D().translate(-v[:, 0].min(), -v[:, 1].min())
+          .scale(sc * h / w, sc).translate(x, y))
+    path = tr.transform_path(tp)
+    ax.add_patch(PathPatch(path, facecolor=color, edgecolor="none", alpha=0.55))
+    for poly in path.to_polygons():
+        poly = np.array(poly)
+        for _ in range(8):
+            jx = poly[:, 0] + np.array([rnd.uniform(-0.004, 0.004) * k for _ in poly])
+            jy = poly[:, 1] + np.array([rnd.uniform(-0.007, 0.007) * k for _ in poly])
+            ax.plot(jx, jy, color=color, lw=rnd.uniform(3, 9) * s * max(k, 0.4), alpha=0.3,
+                    solid_capstyle="round")
+
+
+def render_painting(d, path, size):
+    """Data jako malba, bez písma: obloha v barvě podle teploty, hřeben kopců
+    kopíruje průběh teploty za 24 h, déšť jsou tahy štětcem v hodinách, kdy
+    pršelo, a aktuální teplota je namalovaná rozechvělými tahy."""
+    import random
+
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    w, h = (int(x) for x in size.lower().split("x"))
+    dpi = 100
+    s = h / 600
+    rnd = random.Random(int(d["now"].timestamp()) // 1800)
+    t_now = d["outdoor_temp"] if d["outdoor_temp"] is not None else 0.0
+    sky = np.array(_temp_color(t_now))
+
+    fig = plt.figure(figsize=(w / dpi, h / dpi), dpi=dpi)
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.axis("off")
+
+    # obloha: přechod a stovky průsvitných tahů štětcem
+    grad = np.linspace(0, 1, 200)[:, None, None]
+    top = np.clip(sky * 0.75, 0, 1)
+    bottom = np.clip(sky * 1.15 + 0.05, 0, 1)
+    ax.imshow(top * (1 - grad) + bottom * grad, extent=(0, 1, 0, 1), aspect="auto", origin="upper")
+    for _ in range(900):
+        x, y = rnd.random(), 0.35 + rnd.random() * 0.65
+        c = np.clip(sky + rnd.uniform(-0.12, 0.12), 0, 1)
+        ln = rnd.uniform(0.02, 0.08)
+        ax.plot([x, x + ln], [y, y + rnd.uniform(-0.01, 0.01)], color=c, lw=rnd.uniform(4, 14) * s,
+                alpha=0.18, solid_capstyle="round")
+
+    # déšť: šikmé tahy nad hodinami, kdy pršelo (osa x = posledních 24 h)
+    end = d["now"]
+    for t, mm in d["rain_series"]:
+        x0 = 1 - (end - t).total_seconds() / 86400
+        for _ in range(int(min(mm, 10) * 25)):
+            x, y = x0 + rnd.random() / 24, 0.4 + rnd.random() * 0.55
+            ax.plot([x, x - 0.008], [y, y - 0.05], color=(0.88, 0.92, 1.0), lw=2.2 * s, alpha=0.45)
+
+    # kopce: zadní vrstvy pro hloubku, přední hřeben = teplota za 24 h
+    xs = np.linspace(0, 1, 300)
+    if d["temp_series"]:
+        tx = np.array([1 - (end - t).total_seconds() / 86400 for t, _ in d["temp_series"]])
+        ty = np.array([v for _, v in d["temp_series"]])
+        ridge = np.interp(xs, tx, ty)
+        lo, hi = ty.min(), ty.max()
+        ridge = 0.15 + 0.28 * (ridge - lo) / max(hi - lo, 1.0)
+    else:
+        ridge = np.full_like(xs, 0.25)
+    for k, (shift, col) in enumerate([(0.12, (0.42, 0.50, 0.55)), (0.06, (0.30, 0.38, 0.36))]):
+        back = ridge + shift + 0.03 * np.sin(xs * (7 + k * 5) + k)
+        ax.fill_between(xs, 0, back, color=col, alpha=0.85)
+    ax.fill_between(xs, 0, ridge, color=(0.17, 0.24, 0.20))
+    for _ in range(6):
+        jitter = ridge + np.array([rnd.uniform(-0.004, 0.004) for _ in xs])
+        ax.plot(xs, jitter, color=(0.10, 0.15, 0.12), lw=rnd.uniform(2, 5) * s, alpha=0.4)
+
+    # tahy štětcem i přes kopce, ať nejsou ploché
+    for _ in range(1400):
+        x = rnd.random()
+        top_y = float(np.interp(x, xs, ridge))
+        y = rnd.random() * top_y
+        g = rnd.uniform(-0.05, 0.06)
+        ax.plot([x, x + rnd.uniform(0.01, 0.04)], [y, y + rnd.uniform(-0.01, 0.01)],
+                color=(0.17 + g, 0.25 + g * 1.4, 0.19 + g), lw=rnd.uniform(4, 12) * s, alpha=0.25,
+                solid_capstyle="round")
+
+    # slunce/měsíc nad koncem hřebene = teď
+    from matplotlib.patches import Ellipse
+    for k in range(5):
+        ax.add_patch(Ellipse((0.88 + rnd.uniform(-0.003, 0.003), min(0.9, ridge[-1] + 0.25)),
+                             0.06 * h / w * (1 + k * 0.15), 0.06 * (1 + k * 0.15),
+                             color=(1.0, 0.93, 0.75), alpha=0.7 if k == 0 else 0.07))
+
+    # údaje přes celou obrazovku, namalované štětcem (levý dolní roh nechává volný
+    # pro hodiny Hubu)
+    temps = [v for _, v in d["temp_series"]]
+    rain_total = sum(v for _, v in d["rain_series"])
+    _paint_text(ax, f"{fmt(t_now)}°", 0.05, 0.45, 0.48, (1.0, 0.96, 0.88), rnd, w, h, s, max_width=0.88)
     if temps:
-        fig.text(0.055, 0.54, f"{fmt(min(temps))}° / {fmt(max(temps))}°", color="white",
-                 fontsize=24 * s, path_effects=shadow)
-    fig.text(0.055, 0.45, f"☂ {fmt(rain_total)} mm za 24 h", color="white",
-             fontsize=24 * s, path_effects=shadow)
-    at = d["outdoor_at"] or d["now"]
-    fig.text(0.96, 0.94, f"{at:%H:%M}", color="white", fontsize=14 * s, ha="right", path_effects=shadow)
+        _paint_text(ax, f"{fmt(min(temps))}° / {fmt(max(temps))}°", 0.50, 0.24, 0.13,
+                    (0.95, 0.92, 0.85), rnd, w, h, s, max_width=0.45)
+    _paint_text(ax, f"{fmt(rain_total)} mm", 0.50, 0.06, 0.13, (0.80, 0.88, 1.0), rnd, w, h, s,
+                max_width=0.45)
 
     fig.savefig(path, dpi=dpi)
     plt.close(fig)
+
+    # „olejomalba“: módový filtr slije barvy do skvrn, jemné rozmazání
+    img = Image.open(path).convert("RGB")
+    img = img.filter(ImageFilter.ModeFilter(size=int(5 * s))).filter(ImageFilter.GaussianBlur(0.5 * s))
+    img.save(path)
 
 
 def render_dashboard(d, path, size):
@@ -279,33 +424,29 @@ def album_id(session, title):
     return r.json()["id"]
 
 
-def as_photos(src_path, copies):
-    """Uloží obrázek jako `copies` JPG s EXIF jako z fotoaparátu.
-    Fotorámeček Google Fotek vynechává obrázky, které vypadají jako snímky
-    obrazovky, a s jedinou fotkou v albu ukazuje náhodné obrázky; kopie se
-    liší jen v EXIF (čas, ImageUniqueID), aby je Fotky nesloučily."""
+def as_photo(src_path, i):
+    """Uloží obrázek jako JPG s EXIF jako z fotoaparátu (fotorámeček Google
+    Fotek vynechává obrázky, které vypadají jako snímky obrazovky)."""
     from PIL import Image
 
     img = Image.open(src_path).convert("RGB")
-    base = os.path.splitext(src_path)[0]
     now = datetime.now(TZ)
-    paths = []
-    for i in range(copies):
-        t = (now + timedelta(seconds=i)).strftime("%Y:%m:%d %H:%M:%S")
-        exif = Image.Exif()
-        exif[0x010F] = "Netatmo"          # Make
-        exif[0x0110] = "Weather Station"  # Model
-        exif[0x0132] = t                  # DateTime
-        sub = exif.get_ifd(0x8769)
-        sub[0x9003] = t                   # DateTimeOriginal
-        sub[0xA420] = f"{now:%Y%m%d%H%M%S}{i:02d}".ljust(32, "0")  # ImageUniqueID
-        path = f"{base}-{i + 1}.jpg"
-        img.save(path, "JPEG", quality=92, exif=exif)
-        paths.append(path)
-    return paths
+    t = (now + timedelta(seconds=i)).strftime("%Y:%m:%d %H:%M:%S")
+    exif = Image.Exif()
+    exif[0x010F] = "Netatmo"          # Make
+    exif[0x0110] = "Weather Station"  # Model
+    exif[0x0132] = t                  # DateTime
+    sub = exif.get_ifd(0x8769)
+    sub[0x9003] = t                   # DateTimeOriginal
+    sub[0xA420] = f"{now:%Y%m%d%H%M%S}{i:02d}".ljust(32, "0")  # ImageUniqueID
+    path = f"{os.path.splitext(src_path)[0]}-upload.jpg"
+    img.save(path, "JPEG", quality=92, exif=exif)
+    return path
 
 
-def upload(path, title, copies=2):
+def upload(paths, title):
+    """Nahraje obrázky do alba a starší z něj odebere. S jedinou fotkou v albu
+    ukazuje Hub náhodné obrázky, proto se nahrávají aspoň dva různé."""
     session = requests.Session()
     session.headers["Authorization"] = f"Bearer {google_token()}"
     aid = album_id(session, title)
@@ -324,7 +465,7 @@ def upload(path, title, copies=2):
 
     items = []
     stamp = f"{datetime.now(TZ):%Y%m%d-%H%M}"
-    for i, jpg in enumerate(as_photos(path, copies)):
+    for i, jpg in enumerate(as_photo(p, i) for i, p in enumerate(paths)):
         with open(jpg, "rb") as f:
             r = session.post(f"{PHOTOS}/uploads", data=f.read(), headers={
                 "Content-Type": "application/octet-stream",
@@ -336,7 +477,7 @@ def upload(path, title, copies=2):
     r = session.post(f"{PHOTOS}/mediaItems:batchCreate", json={"albumId": aid, "newMediaItems": items}, timeout=60)
     r.raise_for_status()
 
-    # v albu nechat jen nově nahrané kopie (z knihovny Fotek API mazat neumí)
+    # v albu nechat jen nově nahrané obrázky (z knihovny Fotek API mazat neumí)
     for i in range(0, len(old), 50):
         session.post(f"{PHOTOS}/albums/{aid}:batchRemoveMediaItems",
                      json={"mediaItemIds": old[i:i + 50]}, timeout=30).raise_for_status()
@@ -351,14 +492,14 @@ def main():
     p.add_argument("--no-upload", action="store_true", help="jen vykreslit, nenahrávat do Google Fotek")
     p.add_argument("--plain-test", action="store_true", help="nahrát do alba jen čistou fotku bg.jpg bez textu (test filtru fotorámečku)")
     args = p.parse_args()
-    size = os.environ.get("HUB_SIZE") or "1024x600"
+    size = os.environ.get("HUB_SIZE") or "2048x1200"
 
     if args.demo:
-        render(demo(), args.demo, size)
+        print("\n".join(render(demo(), args.demo, size)))
         return
 
     if args.plain_test:
-        upload(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bg.jpg"), os.environ.get("GPHOTOS_ALBUM") or "Netatmo Hub")
+        upload([_here("bg.jpg"), _here("bg2.jpg")], os.environ.get("GPHOTOS_ALBUM") or "Netatmo Hub")
         return
 
     state = {}
@@ -370,11 +511,11 @@ def main():
     finally:
         with open(args.state, "w") as f:
             json.dump(state, f)
-    render(data, args.out, size)
+    paths = render(data, args.out, size)
     if args.no_upload:
-        print(f"vykresleno do {args.out}, upload vypnutý")
+        print(f"vykresleno do {', '.join(paths)}, upload vypnutý")
         return
-    upload(args.out, os.environ.get("GPHOTOS_ALBUM") or "Netatmo Hub")
+    upload(paths, os.environ.get("GPHOTOS_ALBUM") or "Netatmo Hub")
 
 
 if __name__ == "__main__":
