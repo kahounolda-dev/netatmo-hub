@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
+    inputs:
+      plain_test:
+        description: "Test: nahrát jen čistou fotku bez textu"
+        type: boolean
+        default: false
 
 concurrency:
   group: netatmo-hub
@@ -62,7 +67,7 @@ jobs:
           if [ -f state.enc ]; then
             openssl enc -d -aes-256-cbc -pbkdf2 -pass env:NETATMO_CLIENT_SECRET -in state.enc -out state.json || rm -f state.json
           fi
-          python hub.py --state state.json --out hub.png ${{ steps.check.outputs.upload }}
+          python hub.py --state state.json --out hub.png ${{ steps.check.outputs.upload }} ${{ inputs.plain_test && '--plain-test' || '' }}
 
       - name: Obrázek jako artefakt běhu
         if: always() && steps.check.outputs.ready == 'true' && hashFiles('hub.png') != ''
