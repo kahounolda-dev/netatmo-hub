@@ -25,7 +25,11 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.ticker import FuncFormatter, MaxNLocator  # noqa: E402
 import requests  # noqa: E402
+
+# DejaVu Sans je součástí matplotlibu, obrázek tak vypadá stejně lokálně i v Actions
+plt.rcParams["font.family"] = "DejaVu Sans"
 
 TZ = ZoneInfo("Europe/Prague")
 NETATMO = "https://api.netatmo.com"
@@ -110,7 +114,7 @@ def demo():
 # --- Vykreslení --------------------------------------------------------------
 
 def fmt(v, digits=1):
-    return "–" if v is None else f"{v:.{digits}f}".replace(".", ",")
+    return "–" if v is None else f"{v:.{digits}f}".replace(".", ",").replace("-", "−")
 
 
 def render(d, path, size):
@@ -127,20 +131,22 @@ def render(d, path, size):
 
     # vlevo nahoře: venkovní teplota a doma
     fig.text(0.05, 0.86, "Venku", color=MUTED, fontsize=22 * s)
-    fig.text(0.05, 0.60, f"{fmt(d['outdoor_temp'])}°", color=TEMP, fontsize=120 * s, fontweight="bold")
+    fig.text(0.05, 0.60, f"{fmt(d['outdoor_temp'])}°", color=TEMP, fontsize={3: 120, 4: 100}.get(len(fmt(d["outdoor_temp"])), 82) * s, fontweight="bold")
     if temps:
-        fig.text(0.05, 0.51, f"min {fmt(min(temps))}°   max {fmt(max(temps))}°   (24 h)", color=FG, fontsize=18 * s)
-    fig.text(0.05, 0.45, f"Doma {fmt(d['indoor_temp'])}°   CO₂ {fmt(d['co2'], 0)} ppm", color=MUTED, fontsize=16 * s)
+        fig.text(0.05, 0.48, f"min {fmt(min(temps))}°   max {fmt(max(temps))}°   (24 h)", color=FG, fontsize=18 * s)
+    fig.text(0.05, 0.42, f"Doma {fmt(d['indoor_temp'])}°   CO₂ {fmt(d['co2'], 0)} ppm", color=MUTED, fontsize=16 * s)
 
     # vpravo: srážky a pod nimi průběh teploty
     fig.text(0.56, 0.86, "Srážky za 24 h", color=MUTED, fontsize=22 * s)
-    fig.text(0.56, 0.73, f"{fmt(rain_total)} mm", color=RAIN, fontsize=48 * s, fontweight="bold")
+    fig.text(0.56, 0.74, f"{fmt(rain_total)} mm", color=RAIN, fontsize=48 * s, fontweight="bold")
 
-    ax_r = fig.add_axes([0.56, 0.45, 0.40, 0.24], facecolor=BG)
+    ax_r = fig.add_axes([0.56, 0.45, 0.40, 0.22], facecolor=BG)
     if d["rain_series"]:
         x, y = zip(*d["rain_series"])
         ax_r.bar(x, y, width=1 / 24 * 0.8, align="edge", color=RAIN)
-        ax_r.set_ylim(0, max(1.0, max(y) * 1.15))
+        ax_r.set_ylim(0, max(2.0, max(y) * 1.15))
+    else:
+        ax_r.set_ylim(0, 2.0)
 
     fig.text(0.56, 0.35, "Teplota venku za 24 h", color=MUTED, fontsize=14 * s)
     ax_t = fig.add_axes([0.56, 0.10, 0.40, 0.22], facecolor=BG)
@@ -156,11 +162,14 @@ def render(d, path, size):
         ax.xaxis.set_major_locator(mdates.HourLocator(byhour=range(0, 24, 6), tz=TZ))
         ax.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M", tz=TZ))
         ax.tick_params(colors=MUTED, labelsize=12 * s, length=0)
+        ax.tick_params(axis="x", pad=8 * s)
         for side, spine in ax.spines.items():
             spine.set_visible(side == "bottom")
             spine.set_color("#2a323a")
         ax.grid(axis="y", color="#2a323a", lw=0.8)
         ax.set_axisbelow(True)
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=3, integer=True))
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.0f}".replace("-", "−")))
 
     # čas aktualizace vpravo nahoře (aby šlo poznat zastaralý obrázek)
     at = d["outdoor_at"] or d["now"]
