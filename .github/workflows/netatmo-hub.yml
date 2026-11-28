@@ -12,7 +12,7 @@ on:
       style:
         description: "Styl obrázku (prázdné = podle proměnné HUB_STYLE)"
         type: choice
-        options: ["", photo, minimal, dashboard]
+        options: ["", set, minimal, dashboard]
         default: ""
       size:
         description: "Rozlišení obrázku, např. 2048x1200 (prázdné = podle proměnné HUB_SIZE)"
@@ -79,11 +79,11 @@ jobs:
           python hub.py --state state.json --out hub.png ${{ steps.check.outputs.upload }} ${{ inputs.plain_test && '--plain-test' || '' }}
 
       - name: Obrázek jako artefakt běhu
-        if: always() && steps.check.outputs.ready == 'true' && hashFiles('hub.png') != ''
+        if: always() && steps.check.outputs.ready == 'true' && hashFiles('hub*.png') != ''
         uses: actions/upload-artifact@v4
         with:
           name: hub
-          path: hub.png
+          path: hub*.png
           retention-days: 2
 
       - name: Zašifrovat stav
