@@ -285,7 +285,8 @@ def as_photo(png_path):
 
 
 def upload(path, title):
-    path = as_photo(path)
+    if not path.lower().endswith(".jpg"):
+        path = as_photo(path)
     session = requests.Session()
     session.headers["Authorization"] = f"Bearer {google_token()}"
     aid = album_id(session, title)
@@ -328,11 +329,16 @@ def main():
     p.add_argument("--state", default="state.json", help="soubor se stavem (refresh token Netatmo)")
     p.add_argument("--out", default="hub.png")
     p.add_argument("--no-upload", action="store_true", help="jen vykreslit, nenahrávat do Google Fotek")
+    p.add_argument("--plain-test", action="store_true", help="nahrát do alba jen čistou fotku bg.jpg bez textu (test filtru fotorámečku)")
     args = p.parse_args()
     size = os.environ.get("HUB_SIZE") or "1024x600"
 
     if args.demo:
         render(demo(), args.demo, size)
+        return
+
+    if args.plain_test:
+        upload(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bg.jpg"), os.environ.get("GPHOTOS_ALBUM") or "Netatmo Hub")
         return
 
     state = {}
