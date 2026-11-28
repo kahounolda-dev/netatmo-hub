@@ -187,6 +187,8 @@ def render_photo(d, path, size, background, with_minmax):
     if with_minmax and temps:
         lines.append((f"{fmt(min(temps))}° / {fmt(max(temps))}°", 20))
     lines.append((f"{fmt(rain_total)} mm", 22))
+    if d.get("indoor_temp") is not None:
+        lines.append((f"⌂ {fmt(d['indoor_temp'])}°", 20))
     y = 0.90
     for text, fs in lines:
         fig.text(0.96, y, text, color="white", fontsize=fs * s, ha="right", path_effects=shadow)
@@ -261,7 +263,7 @@ def _finish(path, s, mode=5, blur=0.5):
     img.save(path)
 
 
-def _outlined_texts(ax, d, s, A, big=(0.08, 0.50, 0.38, 0.60), small_x=0.52, small_w=0.44, small_y=(0.20, 0.05, 0.11),
+def _outlined_texts(ax, d, s, A, big=(0.08, 0.50, 0.38, 0.60), small_x=0.52, small_w=0.44, small_y=(0.30, 0.17, 0.04, 0.10),
                     fill=(1.0, 0.98, 0.94), rain_fill=(0.85, 0.92, 1.0), dark=(0.12, 0.10, 0.18)):
     """Údaje jako ploché světlé tvary s tmavým obrysem přes rušnou scénu.
     Tmavý text na klidném světlém podkladu fotorámeček vyřazuje jako dokument,
@@ -272,8 +274,12 @@ def _outlined_texts(ax, d, s, A, big=(0.08, 0.50, 0.38, 0.60), small_x=0.52, sma
     x, y, hgt, mw = big
     texts = [(_text_path(temp, x, y, hgt, A * mw), fill, 5)]
     if minmax:
-        texts.append((_text_path(minmax, A * small_x, small_y[0], small_y[2], A * small_w), fill, 3))
-    texts.append((_text_path(rain, A * small_x, small_y[1], small_y[2], A * small_w), rain_fill, 3))
+        texts.append((_text_path(minmax, A * small_x, small_y[0], small_y[-1], A * small_w), fill, 3))
+    texts.append((_text_path(rain, A * small_x, small_y[1], small_y[-1], A * small_w), rain_fill, 3))
+    if d.get("indoor_temp") is not None and len(small_y) > 3:
+        # teplota doma, ikonka domečku místo slova
+        texts.append((_text_path(f"⌂ {fmt(d['indoor_temp'])}°", A * small_x, small_y[2], small_y[-1],
+                                 A * small_w), (1.0, 0.90, 0.75), 3))
     for tp, col, lw in texts:
         ax.add_patch(PathPatch(tp, facecolor=col, edgecolor=dark, lw=lw * s, alpha=0.95, zorder=20))
 
@@ -382,8 +388,8 @@ def render_mucha(d, path, size):
     ax.add_patch(FancyBboxPatch((0.02, 0.02), A - 0.04, 0.96, boxstyle="round,pad=0,rounding_size=0.04",
                                 fill=False, edgecolor=ink, lw=7 * s, zorder=15))
 
-    _outlined_texts(ax, d, s, A, big=(0.05, 0.64, 0.28, 0.40), small_x=0.04, small_w=0.30,
-                    small_y=(0.52, 0.42, 0.08), dark=ink)
+    _outlined_texts(ax, d, s, A, big=(0.05, 0.70, 0.25, 0.40), small_x=0.04, small_w=0.30,
+                    small_y=(0.60, 0.51, 0.42, 0.072), dark=ink)
     fig.savefig(path, dpi=100)
     plt.close(fig)
     _finish(path, s, mode=3, blur=0.4)
@@ -524,8 +530,8 @@ def render_lada(d, path, size, season=None):
             else:
                 ax.plot([x, x - 0.006], [y, y - 0.03], color=(0.35, 0.45, 0.70), lw=2 * s, alpha=0.7, zorder=8)
 
-    _outlined_texts(ax, d, s, A, big=(0.05, 0.66, 0.28, 0.45), small_x=0.04, small_w=0.28,
-                    small_y=(0.55, 0.45, 0.08), dark=ink)
+    _outlined_texts(ax, d, s, A, big=(0.05, 0.71, 0.25, 0.45), small_x=0.04, small_w=0.28,
+                    small_y=(0.61, 0.52, 0.43, 0.072), dark=ink)
     fig.savefig(path, dpi=100)
     plt.close(fig)
     _finish(path, s, mode=3, blur=0.3)
@@ -539,7 +545,7 @@ def render_kupka(d, path, size):
     import random
 
     import numpy as np
-    from matplotlib.patches import PathPatch, Rectangle, Wedge
+    from matplotlib.patches import Rectangle, Wedge
 
     w, h = (int(x) for x in size.lower().split("x"))
     s = h / 600
@@ -595,13 +601,7 @@ def render_kupka(d, path, size):
             j += 1
 
     # údaje jako ploché barevné tvary s tmavým obrysem
-    dark = (0.12, 0.10, 0.18)
-    texts = [(_text_path(temp, 0.08, 0.50, 0.38, A * 0.60), (1.0, 0.98, 0.94), 5)]
-    if minmax:
-        texts.append((_text_path(minmax, A * 0.52, 0.20, 0.11, A * 0.44), (1.0, 0.98, 0.94), 3))
-    texts.append((_text_path(rain, A * 0.52, 0.05, 0.11, A * 0.44), (0.85, 0.92, 1.0), 3))
-    for tp, col, lw in texts:
-        ax.add_patch(PathPatch(tp, facecolor=col, edgecolor=dark, lw=lw * s, alpha=0.92))
+    _outlined_texts(ax, d, s, A)
 
     fig.savefig(path, dpi=100)
     plt.close(fig)
