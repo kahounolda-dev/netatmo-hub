@@ -2,7 +2,7 @@ name: Netatmo -> Nest Hub
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "7/37 * * * *"
   workflow_dispatch:
     inputs:
       plain_test:
