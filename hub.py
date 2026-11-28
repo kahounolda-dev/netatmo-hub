@@ -207,6 +207,32 @@ def _temp_color(t):
     return stops[-1][1]
 
 
+def _paint_text(ax, text, x, y, height, color, rnd, w, h, s, max_width=0.9):
+    """Text jako malba: tvar písmen vyplněný barvou a obtažený rozechvělými
+    tahy štětcem. x, y = levý dolní roh v souřadnicích 0–1, height = výška."""
+    import numpy as np
+    from matplotlib.patches import PathPatch
+    from matplotlib.textpath import TextPath
+    from matplotlib.transforms import Affine2D
+
+    tp = TextPath((0, 0), text, size=1, prop={"weight": "bold"})
+    v = tp.vertices
+    sc = min(height / max(v[:, 1].max() - v[:, 1].min(), 1e-6),
+             max_width / max((v[:, 0].max() - v[:, 0].min()) * h / w, 1e-6))
+    k = sc * (v[:, 1].max() - v[:, 1].min()) / 0.5  # menší písmo = jemnější tahy
+    tr = (Affine2D().translate(-v[:, 0].min(), -v[:, 1].min())
+          .scale(sc * h / w, sc).translate(x, y))
+    path = tr.transform_path(tp)
+    ax.add_patch(PathPatch(path, facecolor=color, edgecolor="none", alpha=0.55))
+    for poly in path.to_polygons():
+        poly = np.array(poly)
+        for _ in range(8):
+            jx = poly[:, 0] + np.array([rnd.uniform(-0.004, 0.004) * k for _ in poly])
+            jy = poly[:, 1] + np.array([rnd.uniform(-0.007, 0.007) * k for _ in poly])
+            ax.plot(jx, jy, color=color, lw=rnd.uniform(3, 9) * s * max(k, 0.4), alpha=0.3,
+                    solid_capstyle="round")
+
+
 def render_painting(d, path, size):
     """Data jako malba, bez písma: obloha v barvě podle teploty, hřeben kopců
     kopíruje průběh teploty za 24 h, déšť jsou tahy štětcem v hodinách, kdy
@@ -214,7 +240,6 @@ def render_painting(d, path, size):
     import random
 
     import numpy as np
-    from matplotlib.textpath import TextPath
     from PIL import Image, ImageFilter
 
     w, h = (int(x) for x in size.lower().split("x"))
@@ -285,28 +310,23 @@ def render_painting(d, path, size):
                              0.06 * h / w * (1 + k * 0.15), 0.06 * (1 + k * 0.15),
                              color=(1.0, 0.93, 0.75), alpha=0.7 if k == 0 else 0.07))
 
-    # aktuální teplota namalovaná štětcem (obrys písmen rozkreslený do tahů)
-    tp = TextPath((0, 0), f"{fmt(t_now)}°", size=1)
-    verts = tp.vertices
-    bh = verts[:, 1].max() - verts[:, 1].min()
-    scale = 0.10 / max(bh, 1e-6)
-    ox, oy = 0.06, 0.74
-    for poly in tp.to_polygons():
-        poly = np.array(poly)
-        px = ox + (poly[:, 0] - verts[:, 0].min()) * scale * h / w
-        py = oy + (poly[:, 1] - verts[:, 1].min()) * scale
-        for _ in range(7):
-            jx = px + np.array([rnd.uniform(-0.003, 0.003) for _ in px])
-            jy = py + np.array([rnd.uniform(-0.005, 0.005) for _ in py])
-            ax.plot(jx, jy, color=(1.0, 0.97, 0.9), lw=rnd.uniform(2, 6) * s, alpha=0.35,
-                    solid_capstyle="round")
+    # údaje přes celou obrazovku, namalované štětcem (levý dolní roh nechává volný
+    # pro hodiny Hubu)
+    temps = [v for _, v in d["temp_series"]]
+    rain_total = sum(v for _, v in d["rain_series"])
+    _paint_text(ax, f"{fmt(t_now)}°", 0.05, 0.45, 0.48, (1.0, 0.96, 0.88), rnd, w, h, s, max_width=0.88)
+    if temps:
+        _paint_text(ax, f"{fmt(min(temps))}° / {fmt(max(temps))}°", 0.50, 0.24, 0.13,
+                    (0.95, 0.92, 0.85), rnd, w, h, s, max_width=0.45)
+    _paint_text(ax, f"{fmt(rain_total)} mm", 0.50, 0.06, 0.13, (0.80, 0.88, 1.0), rnd, w, h, s,
+                max_width=0.45)
 
     fig.savefig(path, dpi=dpi)
     plt.close(fig)
 
     # „olejomalba“: módový filtr slije barvy do skvrn, jemné rozmazání
     img = Image.open(path).convert("RGB")
-    img = img.filter(ImageFilter.ModeFilter(size=int(7 * s))).filter(ImageFilter.GaussianBlur(0.6 * s))
+    img = img.filter(ImageFilter.ModeFilter(size=int(5 * s))).filter(ImageFilter.GaussianBlur(0.5 * s))
     img.save(path)
 
 

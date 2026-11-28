@@ -37,7 +37,7 @@ Netatmo refresh token při každém použití rotuje; aktuální se drží v ši
 
 ## Omezení
 
-- Výchozí styl `set` (proměnná `HUB_STYLE`) nahrává tři obrázky: fotka `bg.jpg` s teplotou a srážkami v rohu, fotka `bg2.jpg` s teplotou, min/max a srážkami a „malba“ z dat bez písma (barva oblohy = teplota, hřeben kopců = průběh teploty za 24 h, tahy deště v hodinách, kdy pršelo). Fotky: Andrew Ridley a Wolfgang Lutz, Unsplash (picsum.photos id 1018 a 1036). Fotorámeček vyřazuje obrázky s větším množstvím textu (dashboard), malé údaje v rohu propustí; s jedinou fotkou v albu ukazuje náhodné obrázky. `minimal` = jen první fotka, `dashboard` = původní tmavý dashboard.
+- Výchozí styl `set` (proměnná `HUB_STYLE`) nahrává tři obrázky: fotka `bg.jpg` s teplotou a srážkami v rohu, fotka `bg2.jpg` s teplotou, min/max a srážkami a „malba“ z dat (barva oblohy = teplota, hřeben kopců = průběh teploty za 24 h, tahy deště v hodinách, kdy pršelo; teplota, min/max a srážky namalované štětcem přes celou obrazovku). Fotky: Andrew Ridley a Wolfgang Lutz, Unsplash (picsum.photos id 1018 a 1036). Fotorámeček vyřazuje obrázky s větším množstvím textu (dashboard), malé údaje v rohu propustí; s jedinou fotkou v albu ukazuje náhodné obrázky. `minimal` = jen první fotka, `dashboard` = původní tmavý dashboard.
 
 - Do Fotek se nahrává JPG s EXIF (Make/Model/datum pořízení).
 
