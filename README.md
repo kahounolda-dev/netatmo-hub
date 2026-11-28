@@ -37,6 +37,8 @@ Netatmo refresh token při každém použití rotuje; aktuální se drží v ši
 
 ## Omezení
 
+- Do Fotek se nahrává JPG s EXIF (Make/Model/datum pořízení), ne PNG: fotorámeček vynechává obrázky, které vypadají jako snímky obrazovky.
+
 - Nest Hub ve fotorámečku kreslí vlevo dole hodiny, datum a počasí; rozvržení obrázku tenhle roh nechává prázdný.
 
 - Hub si album obnovuje s prodlevou, obrázek na displeji tak může být starší než poslední běh. Čas aktualizace je vpravo dole.
