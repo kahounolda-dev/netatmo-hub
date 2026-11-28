@@ -2,3 +2,5 @@ state.json
 state.enc
 *.png
 __pycache__/
+bg-*.jpg
+hub*.jpg
