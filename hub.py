@@ -119,12 +119,13 @@ def fmt(v, digits=1):
 
 def render(d, path, size):
     """Styl podle HUB_STYLE: "photo" (výchozí) nebo "dashboard"."""
-    if (os.environ.get("HUB_STYLE") or "photo") == "dashboard":
+    style = os.environ.get("HUB_STYLE") or "photo"
+    if style == "dashboard":
         return render_dashboard(d, path, size)
-    return render_photo(d, path, size)
+    return render_photo(d, path, size, minimal=(style == "minimal"))
 
 
-def render_photo(d, path, size):
+def render_photo(d, path, size, minimal=False):
     """Údaje přes skutečnou fotografii. Fotorámeček Google Fotek vyřazuje
     obrázky, které vypadají jako dokument nebo snímek obrazovky, proto co
     nejméně textu a žádné osy."""
@@ -156,6 +157,13 @@ def render_photo(d, path, size):
     ax.axis("off")
 
     shadow = [pe.withStroke(linewidth=4 * s, foreground=(0, 0, 0, 0.45))]
+    if minimal:
+        # jen jedno malé číslo v pravém horním rohu (test filtru fotorámečku)
+        fig.text(0.96, 0.90, f"{fmt(d['outdoor_temp'])}°", color="white", fontsize=36 * s,
+                 ha="right", path_effects=shadow)
+        fig.savefig(path, dpi=dpi)
+        plt.close(fig)
+        return
     temps = [v for _, v in d["temp_series"]]
     rain_total = sum(v for _, v in d["rain_series"])
     temp = fmt(d["outdoor_temp"])
