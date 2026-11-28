@@ -161,6 +161,10 @@ def render_photo(d, path, size, minimal=False):
         # jen jedno malé číslo v pravém horním rohu (test filtru fotorámečku)
         fig.text(0.96, 0.90, f"{fmt(d['outdoor_temp'])}°", color="white", fontsize=36 * s,
                  ha="right", path_effects=shadow)
+        if os.environ.get("HUB_RAIN_LINE", "1") == "1":
+            rain_total = sum(v for _, v in d["rain_series"])
+            fig.text(0.96, 0.84, f"{fmt(rain_total)} mm", color="white", fontsize=22 * s,
+                     ha="right", path_effects=shadow)
         fig.savefig(path, dpi=dpi)
         plt.close(fig)
         return
