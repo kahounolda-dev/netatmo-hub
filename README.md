@@ -37,6 +37,8 @@ Netatmo refresh token při každém použití rotuje; aktuální se drží v ši
 
 ## Omezení
 
+- Výchozí styl `photo` (proměnná `HUB_STYLE`) kreslí údaje přes fotografii `bg.jpg` (Andrew Ridley, Unsplash, přes picsum.photos id 1018), protože čistý dashboard fotorámeček vyřazuje jako dokument. `HUB_STYLE=dashboard` vrátí původní tmavý dashboard s grafy.
+
 - Do Fotek se nahrává JPG s EXIF (Make/Model/datum pořízení), ne PNG: fotorámeček vynechává obrázky, které vypadají jako snímky obrazovky.
 
 - Nest Hub ve fotorámečku kreslí vlevo dole hodiny, datum a počasí; rozvržení obrázku tenhle roh nechává prázdný.
