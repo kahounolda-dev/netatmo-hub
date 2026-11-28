@@ -118,6 +118,62 @@ def fmt(v, digits=1):
 
 
 def render(d, path, size):
+    """Styl podle HUB_STYLE: "photo" (výchozí) nebo "dashboard"."""
+    if (os.environ.get("HUB_STYLE") or "photo") == "dashboard":
+        return render_dashboard(d, path, size)
+    return render_photo(d, path, size)
+
+
+def render_photo(d, path, size):
+    """Údaje přes skutečnou fotografii. Fotorámeček Google Fotek vyřazuje
+    obrázky, které vypadají jako dokument nebo snímek obrazovky, proto co
+    nejméně textu a žádné osy."""
+    import matplotlib.patheffects as pe
+    from PIL import Image
+
+    w, h = (int(x) for x in size.lower().split("x"))
+    dpi = 100
+    s = h / 600
+    bg = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bg.jpg")).convert("RGB")
+    # oříznout na poměr displeje a zmenšit
+    bw, bh = bg.size
+    if bw / bh > w / h:
+        nw = int(bh * w / h)
+        bg = bg.crop(((bw - nw) // 2, 0, (bw + nw) // 2, bh))
+    else:
+        nh = int(bw * h / w)
+        bg = bg.crop((0, (bh - nh) // 2, bw, (bh + nh) // 2))
+    bg = bg.resize((w, h), Image.LANCZOS)
+
+    fig = plt.figure(figsize=(w / dpi, h / dpi), dpi=dpi)
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.imshow(bg, extent=(0, 1, 0, 1), aspect="auto")
+    # jemné ztmavení vlevo nahoře kvůli čitelnosti
+    grad = [[(0, 0, 0, max(0.0, 0.6 - 0.75 * i / 99)) for i in range(100)]]
+    ax.imshow(grad, extent=(0, 1, 0, 1), aspect="auto")
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.axis("off")
+
+    shadow = [pe.withStroke(linewidth=4 * s, foreground=(0, 0, 0, 0.45))]
+    temps = [v for _, v in d["temp_series"]]
+    rain_total = sum(v for _, v in d["rain_series"])
+    temp = fmt(d["outdoor_temp"])
+    fig.text(0.05, 0.62, f"{temp}°", color="white", fontweight="bold",
+             fontsize={3: 130, 4: 110}.get(len(temp), 90) * s, path_effects=shadow)
+    if temps:
+        fig.text(0.055, 0.54, f"{fmt(min(temps))}° / {fmt(max(temps))}°", color="white",
+                 fontsize=24 * s, path_effects=shadow)
+    fig.text(0.055, 0.45, f"☂ {fmt(rain_total)} mm za 24 h", color="white",
+             fontsize=24 * s, path_effects=shadow)
+    at = d["outdoor_at"] or d["now"]
+    fig.text(0.96, 0.94, f"{at:%H:%M}", color="white", fontsize=14 * s, ha="right", path_effects=shadow)
+
+    fig.savefig(path, dpi=dpi)
+    plt.close(fig)
+
+
+def render_dashboard(d, path, size):
     w, h = (int(x) for x in size.lower().split("x"))
     dpi = 100
     fig = plt.figure(figsize=(w / dpi, h / dpi), dpi=dpi, facecolor=BG)

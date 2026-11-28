@@ -21,6 +21,7 @@ jobs:
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
       HUB_SIZE: ${{ vars.HUB_SIZE }}
+      HUB_STYLE: ${{ vars.HUB_STYLE }}
     steps:
       - name: Kontrola secrets
         id: check
