@@ -37,7 +37,7 @@ Netatmo refresh token při každém použití rotuje; aktuální se drží v ši
 
 ## Omezení
 
-- **Google Fotky přes API neumí mazat**: starší obrázky se jen odebírají z alba, v knihovně zůstávají (3 obrázky každých 30 min ≈ 144 denně). Občas je smazat ručně: photos.google.com → hledat `netatmo` → vybrat první, Shift+klik na poslední → Smazat → vysypat koš. Čistší řešení do budoucna: nahrávat do samostatného Google účtu a album sdílet.
+- **Google Fotky přes API neumí mazat**: starší obrázky se jen odebírají z alba, v knihovně zůstávají (3 obrázky každých 30 min ≈ 144 denně). Občas je smazat ručně: photos.google.com → hledat `netatmo` → vybrat první, Shift+klik na poslední → Smazat → vysypat koš. Proto se nahrává do samostatného Google účtu, jehož album je sdílené do hlavního účtu – fotky se hromadí jen v něm (úklid tam, limit 15 GB).
 
 - Výchozí styl `set` (proměnná `HUB_STYLE`) nahrává tři obrazy z dat. **Lada**: česká vesnice podle ročního období (v zimě sníh a sněhulák), kopce za vesnicí = průběh teploty za 24 h, déšť/sníh v hodinách, kdy pršelo. **Mucha**: dívka s vlasy z kudrlinek před svatozáří (barva od holubí modři ke zlaté podle teploty) s věncem 24 hodinových kroužků (modrý = pršelo), průběh teploty jako stuha. **Kupka**: barevné kotouče, vnější prstenec = 24 hodin jako ciferník (tloušťka = teplota, modrá = pršelo), svislé pruhy vlevo = totéž jako sloupce. Údaje jsou všude světlé s tmavým obrysem přes rušnou scénu: tmavý text na klidném světlém podkladu (Mondrian, první Mucha, dashboard) fotorámeček vyřazuje jako dokument. S jedinou fotkou v albu ukazuje Hub náhodné obrázky. `minimal` = fotka `bg.jpg` (Andrew Ridley, Unsplash) s údaji v rohu, `dashboard` = původní tmavý dashboard.
 
