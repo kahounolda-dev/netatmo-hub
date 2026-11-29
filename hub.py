@@ -777,7 +777,7 @@ def main():
     p.add_argument("--no-upload", action="store_true", help="jen vykreslit, nenahrávat do Google Fotek")
     p.add_argument("--plain-test", action="store_true", help="nahrát do alba jen čistou fotku bg.jpg bez textu (test filtru fotorámečku)")
     args = p.parse_args()
-    size = os.environ.get("HUB_SIZE") or "2048x1200"
+    size = os.environ.get("HUB_SIZE") or "1280x750"
 
     if args.demo:
         print("\n".join(render(demo(), args.demo, size)))

@@ -1,6 +1,6 @@
 # Netatmo → Nest Hub
 
-Každých 10 minut GitHub Action [`.github/workflows/netatmo-hub.yml`](.github/workflows/netatmo-hub.yml) (každý běh si po 10 minutách spustí další, cron je jen záloha) stáhne data z meteostanice Netatmo, vykreslí obrázky (venkovní teplota, min/max a srážky za posledních 24 h, teplota doma) a nahraje je do alba **Netatmo Hub** v Google Fotkách. V albu nechává jen aktuální sadu obrázků.
+Každých 30 minut GitHub Action [`.github/workflows/netatmo-hub.yml`](.github/workflows/netatmo-hub.yml) (každý běh si po 30 minutách spustí další, cron je jen záloha) stáhne data z meteostanice Netatmo, vykreslí obrázky (venkovní teplota, min/max a srážky za posledních 24 h, teplota doma) a nahraje je do alba **Netatmo Hub** v Google Fotkách. V albu nechává jen aktuální sadu obrázků.
 
 ## Soubory
 
@@ -33,9 +33,11 @@ Netatmo refresh token při každém použití rotuje; aktuální se drží v ši
 
 1. *Actions → Netatmo -> Nest Hub → Run workflow* (první běh založí album „Netatmo Hub“).
 2. V aplikaci Google Home: Nest Hub → *Nastavení zařízení → Fotorámeček → Google Fotky* → vybrat album **Netatmo Hub**.
-3. Volitelně repository *variable* `HUB_SIZE` (výchozí `2048x1200`; fotorámeček vyřazuje obrázky s nízkým rozlišením).
+3. Volitelně repository *variable* `HUB_SIZE` (výchozí `1280x750`, menší soubory; obrázky s rozlišením 1024×600 fotorámeček vyřazoval).
 
 ## Omezení
+
+- **Google Fotky přes API neumí mazat**: starší obrázky se jen odebírají z alba, v knihovně zůstávají (3 obrázky každých 30 min ≈ 144 denně). Občas je smazat ručně: photos.google.com → hledat `netatmo` → vybrat první, Shift+klik na poslední → Smazat → vysypat koš. Čistší řešení do budoucna: nahrávat do samostatného Google účtu a album sdílet.
 
 - Výchozí styl `set` (proměnná `HUB_STYLE`) nahrává tři obrazy z dat. **Lada**: česká vesnice podle ročního období (v zimě sníh a sněhulák), kopce za vesnicí = průběh teploty za 24 h, déšť/sníh v hodinách, kdy pršelo. **Mucha**: dívka s vlasy z kudrlinek před svatozáří (barva od holubí modři ke zlaté podle teploty) s věncem 24 hodinových kroužků (modrý = pršelo), průběh teploty jako stuha. **Kupka**: barevné kotouče, vnější prstenec = 24 hodin jako ciferník (tloušťka = teplota, modrá = pršelo), svislé pruhy vlevo = totéž jako sloupce. Údaje jsou všude světlé s tmavým obrysem přes rušnou scénu: tmavý text na klidném světlém podkladu (Mondrian, první Mucha, dashboard) fotorámeček vyřazuje jako dokument. S jedinou fotkou v albu ukazuje Hub náhodné obrázky. `minimal` = fotka `bg.jpg` (Andrew Ridley, Unsplash) s údaji v rohu, `dashboard` = původní tmavý dashboard.
 
@@ -44,5 +46,4 @@ Netatmo refresh token při každém použití rotuje; aktuální se drží v ši
 - Nest Hub ve fotorámečku kreslí vlevo dole hodiny, datum a počasí; rozvržení obrázku tenhle roh nechává prázdný.
 
 - Hub si album obnovuje s prodlevou, obrázek na displeji tak může být starší než poslední běh. Čas aktualizace je vpravo dole.
-- Starší obrázky se z alba odebírají, ale v knihovně Google Fotek zůstávají (API je mazat neumí). Občas je smazat ručně (hledat „netatmo-“).
-- Repo je veřejné, takže GitHub Actions běží bez limitu minut (soukromé repo má jen 2000 min/měsíc, na běh každých 10 min by nestačilo). Secrets zůstávají skryté; artefakty běhů (obrázky) jsou 2 dny veřejně ke stažení.
+- Repo je veřejné, takže GitHub Actions běží bez limitu minut (soukromé repo má jen 2000 min/měsíc, na řetěz běhů s čekáním by nestačilo). Secrets zůstávají skryté; artefakty běhů (obrázky) jsou 2 dny veřejně ke stažení.
