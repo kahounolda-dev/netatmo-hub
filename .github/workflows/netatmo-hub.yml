@@ -2,7 +2,7 @@ name: Netatmo -> Nest Hub
 
 on:
   schedule:
-    - cron: "2-59/10 * * * *"
+    - cron: "17,47 * * * *"
   workflow_dispatch:
     inputs:
       plain_test:
@@ -19,12 +19,12 @@ on:
         type: string
         default: ""
       no_chain:
-        description: "Jednorázový běh, nespouštět další za 10 minut"
+        description: "Jednorázový běh, nespouštět další za 30 minut"
         type: boolean
         default: false
 
 # Plánované běhy (cron) se v tomhle repu nespouštěly, proto si každý běh po
-# 10 minutách spustí další sám (workflow_dispatch přes GITHUB_TOKEN GitHub
+# 30 minutách spustí další sám (workflow_dispatch přes GITHUB_TOKEN GitHub
 # povoluje, ve veřejném repu se minuty nepočítají). Cron zůstává jako záloha,
 # která řetěz znovu nastartuje, kdyby se přerušil. Zastavit: Actions →
 # Netatmo -> Nest Hub → ⋯ → Disable workflow.
@@ -39,7 +39,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       NETATMO_CLIENT_ID: ${{ secrets.NETATMO_CLIENT_ID }}
       NETATMO_CLIENT_SECRET: ${{ secrets.NETATMO_CLIENT_SECRET }}
@@ -114,13 +114,13 @@ jobs:
           path: state.enc
           key: netatmo-state-${{ github.run_id }}
 
-      - name: Za 10 minut spustit další běh
+      - name: Za 30 minut spustit další běh
         if: ${{ !cancelled() && steps.check.outputs.ready == 'true' && !inputs.no_chain && !inputs.plain_test }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          sleep 540
+          sleep 1740
           # jen jeden řetěz: když už další běh čeká nebo běží, nic nespouštět
           others=$(gh run list --workflow netatmo-hub.yml --limit 20 --json databaseId,status \
             --jq '[.[] | select(.databaseId != ${{ github.run_id }}) | select(.status != "completed")] | length')
